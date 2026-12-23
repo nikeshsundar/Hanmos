@@ -1,0 +1,8 @@
+node_modules/
+out/
+release/
+*.log
+.env
+tsconfig.*.tsbuildinfo
+# Put there by scripts/hand.mjs after npm install.
+src/renderer/public/hand/

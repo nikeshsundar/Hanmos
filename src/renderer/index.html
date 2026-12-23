@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:"
+    />
+    <title>Hanmos</title>
+    <link rel="stylesheet" href="./src/layer.css" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <p id="says" role="status" data-shown="no"></p>
+    <div id="flash"></div>
+    <script type="module" src="./src/layer.ts"></script>
+  </body>
+</html>

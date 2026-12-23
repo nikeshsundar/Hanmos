@@ -1,0 +1,216 @@
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Link, type Held } from '../src/main/link'
+
+const KEY = 'the-key-in-the-qr-code-1'
+let folder: string
+let link: Link
+let key: string
+let holding: Held[] | null
+let lifted: Held[] | null
+let full: boolean
+let counts: number[]
+
+interface Answer {
+  status: number
+  headers: Record<string, string | string[] | undefined>
+  body: string
+}
+
+function ask(method: string, path: string, options: { body?: string | Buffer; headers?: Record<string, string>; stranger?: boolean } = {}): Promise<Answer> {
+  const headers: Record<string, string> = { ...(options.stranger ? {} : { cookie: `hanmos=${KEY}` }), ...options.headers }
+  return new Promise((resolve, reject) => {
+    const one = request({ host: '127.0.0.1', port: link.port, method, path, headers }, (answer) => {
+      const parts: Buffer[] = []
+      answer.on('data', (part: Buffer) => parts.push(part))
+      answer.on('end', () => resolve({ status: answer.statusCode!, headers: answer.headers, body: Buffer.concat(parts).toString() }))
+    })
+    one.on('error', reject)
+    one.end(options.body)
+  })
+}
+
+/** Opens the line a phone listens on, and collects what comes down it. */
+function phone(): Promise<{ heard: () => string; hangUp: () => void }> {
+  return new Promise((resolve) => {
+    let text = ''
+    const one = request({ host: '127.0.0.1', port: link.port, path: '/events', headers: { cookie: `hanmos=${KEY}` } }, (answer) => {
+      answer.on('error', () => {})
+      answer.on('data', (part: Buffer) => {
+        text += part
+        resolve({ heard: () => text, hangUp: () => one.destroy() })
+      })
+    })
+    one.on('error', () => {})
+    one.end()
+  })
+}
+
+const until = async (true_: () => boolean): Promise<void> => {
+  for (let i = 0; i < 100 && !true_(); i++) await new Promise((done) => setTimeout(done, 10))
+}
+
+beforeEach(async () => {
+  folder = mkdtempSync(join(tmpdir(), 'hanmos-test-'))
+  for (const name of ['pages/assets', 'inbox']) mkdirSync(join(folder, name), { recursive: true })
+  writeFileSync(join(folder, 'pages/phone.html'), '<title>Hanmos</title>')
+  writeFileSync(join(folder, 'pages/assets/phone-a1.js'), 'let a')
+  writeFileSync(join(folder, 'pages/secret.txt'), 'secret')
+  writeFileSync(join(folder, 'cat.jpg'), 'meow')
+  key = KEY
+  holding = lifted = null
+  full = false
+  counts = []
+  link = new Link({
+    pages: join(folder, 'pages'),
+    inbox: join(folder, 'inbox'),
+    key: () => key,
+    hosts: () => [`127.0.0.1:${link.port}`],
+    state: () => ({ holding: holding?.length ?? 0 }),
+    caught: () => {
+      const was = holding
+      holding = null
+      return was
+    },
+    lifted: (items) => {
+      if (full) return false
+      lifted = items
+      return true
+    },
+    letGo: () => (lifted = null),
+    phones: (count) => counts.push(count)
+  })
+  await link.open(0)
+})
+
+afterEach(() => {
+  link.close()
+  rmSync(folder, { recursive: true, force: true })
+})
+
+const held = (name = 'cat.jpg', path = join(folder, 'cat.jpg')): Held => ({ id: 'one', name, size: 4, picture: true, thumb: '', path })
+
+describe('the door', () => {
+  it('shows the page to anyone, and nothing else', async () => {
+    expect((await ask('GET', '/', { stranger: true })).body).toContain('Hanmos')
+    expect((await ask('GET', '/assets/phone-a1.js', { stranger: true })).status).toBe(200)
+    for (const [name, type] of [['hand-a1.bin', 'application/octet-stream'], ['skin-a1.jpg', 'image/jpeg'], ['font-latin-a1.woff2', 'font/woff2']] as const) {
+      writeFileSync(join(folder, 'pages/assets', name), 'x')
+      const answer = await ask('GET', `/assets/${name}`, { stranger: true })
+      expect([answer.status, answer.headers['content-type']]).toEqual([200, type])
+    }
+    expect((await ask('GET', '/assets/notes.txt', { stranger: true })).status).toBe(401)
+    for (const [method, path] of [['GET', '/events'], ['POST', '/catch'], ['PUT', '/send?name=a'], ['POST', '/lift'], ['POST', '/letgo'], ['GET', '/file/one'], ['GET', '/see/one']]) {
+      expect((await ask(method!, path!, { stranger: true })).status, path).toBe(401)
+    }
+  })
+  it('does not open other files', async () => {
+    for (const path of ['/secret.txt', '/assets/../secret.txt', '/assets/..%2fsecret.txt', '/assets/%2e%2e/secret.txt', '/assets/..\\secret.txt', '/file/..%2f..%2fcat.jpg']) {
+      const answer = await ask('GET', path)
+      expect(answer.status, path).toBe(404)
+      expect(answer.body).not.toContain('secret')
+    }
+  })
+  it('lets a phone in with the key only', async () => {
+    expect((await ask('POST', '/pair', { body: '{"key":"wrong"}', stranger: true })).status).toBe(401)
+    expect((await ask('POST', '/pair', { body: 'nonsense', stranger: true })).status).toBe(401)
+    const answer = await ask('POST', '/pair', { body: JSON.stringify({ key: KEY }), stranger: true })
+    expect(answer.status).toBe(200)
+    expect(String(answer.headers['set-cookie'])).toMatch(/HttpOnly; SameSite=Strict/)
+  })
+  it('shuts out phones that were forgotten', async () => {
+    key = 'a-new-key-altogether-123'
+    expect((await ask('POST', '/catch')).status).toBe(401)
+  })
+  it('does not answer to another name, or to another site', async () => {
+    expect((await ask('GET', '/', { headers: { host: 'evil.example' } })).status).toBe(421)
+    expect((await ask('POST', '/catch', { headers: { origin: 'http://evil.example' } })).status).toBe(403)
+    holding = [held()]
+    expect((await ask('POST', '/catch', { headers: { origin: `http://127.0.0.1:${link.port}` } })).status).toBe(200)
+  })
+})
+
+describe('catching', () => {
+  it('gives the file to the first hand only, and never says where it was', async () => {
+    holding = [held()]
+    const [a, b] = await Promise.all([ask('POST', '/catch'), ask('POST', '/catch')])
+    expect([a.status, b.status].sort()).toEqual([200, 409])
+    expect(a.body + b.body).not.toContain(JSON.stringify(folder).slice(1, -1))
+  })
+  it('sends the file under its own name', async () => {
+    holding = [held('Pongal "2026" பொங்கல்.jpg')]
+    expect((await ask('GET', '/file/one')).status).toBe(404)
+    await ask('POST', '/catch')
+    const file = await ask('GET', '/file/one')
+    expect(file.body).toBe('meow')
+    expect(file.headers['content-type']).toBe('application/octet-stream')
+    expect(file.headers['content-disposition']).toContain(`filename*=UTF-8''Pongal%20%222026%22%20%E0%AE%AA`)
+    expect((await ask('GET', '/see/one')).headers['content-type']).toBe('image/jpeg')
+  })
+  it('does not show a page as if it were a picture', async () => {
+    holding = [held('cat.html')]
+    await ask('POST', '/catch')
+    expect((await ask('GET', '/see/one')).status).toBe(404)
+    expect((await ask('GET', '/file/one')).headers['content-type']).toBe('application/octet-stream')
+  })
+  it('says so when the file has gone', async () => {
+    holding = [held('cat.jpg', join(folder, 'nothing.jpg'))]
+    await ask('POST', '/catch')
+    expect((await ask('GET', '/file/one')).status).toBe(404)
+  })
+})
+
+describe('sending from the phone', () => {
+  it('keeps the file until it is lifted', async () => {
+    const bytes = Buffer.alloc(300_000, 7)
+    const sent = await ask('PUT', `/send?name=${encodeURIComponent('../../me.jpg')}`, { body: bytes })
+    const { id } = JSON.parse(sent.body) as { id: string }
+    expect(lifted).toBeNull()
+    expect((await ask('POST', '/lift', { body: JSON.stringify({ ids: [id] }) })).status).toBe(200)
+    expect(lifted).toMatchObject([{ name: 'me.jpg', size: 300_000, picture: true }])
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([`${id}.jpg`])
+    expect(readFileSync(lifted![0]!.path).equals(bytes)).toBe(true)
+    expect((await ask('GET', `/file/${id}`)).status).toBe(404)
+  })
+  it('says no to things it was not sent, and to a full hand', async () => {
+    expect((await ask('POST', '/lift', { body: '{"ids":["../cat.jpg"]}' })).status).toBe(404)
+    expect((await ask('POST', '/lift', { body: '{"ids":"x"}' })).status).toBe(404)
+    const { id } = JSON.parse((await ask('PUT', '/send?name=a.txt', { body: 'a' })).body) as { id: string }
+    full = true
+    expect((await ask('POST', '/lift', { body: JSON.stringify({ ids: [id] }) })).status).toBe(409)
+  })
+  it('leaves nothing behind when the phone stops halfway', async () => {
+    const one = request({ host: '127.0.0.1', port: link.port, method: 'PUT', path: '/send?name=big.mp4', headers: { cookie: `hanmos=${KEY}`, 'content-length': '900000' } })
+    one.on('error', () => {})
+    one.write(Buffer.alloc(100_000))
+    await until(() => readdirSync(join(folder, 'inbox')).length === 1)
+    expect(readdirSync(join(folder, 'inbox'))).toHaveLength(1)
+    one.destroy()
+    await until(() => readdirSync(join(folder, 'inbox')).length === 0)
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+  })
+})
+
+describe('listening', () => {
+  it('hears at once, and again when something changes', async () => {
+    const one = await phone()
+    expect(one.heard()).toContain('data: {"holding":0}')
+    expect(counts).toEqual([1])
+    holding = [held()]
+    link.push()
+    await until(() => one.heard().includes('"holding":1'))
+    expect(one.heard()).toContain('data: {"holding":1}')
+    one.hangUp()
+    await until(() => counts.length === 2)
+    expect(counts).toEqual([1, 0])
+  })
+  it('is told when it is forgotten', async () => {
+    const one = await phone()
+    link.forgetPhones()
+    await until(() => one.heard().includes('forgotten'))
+    expect(one.heard()).toContain('event: forgotten')
+  })
+})

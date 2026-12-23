@@ -1,0 +1,34 @@
+appId: com.hanmos.desktop
+productName: Hanmos
+
+directories:
+  output: release
+  buildResources: resources
+
+files:
+  - out/**
+  - package.json
+
+# Read by PowerShell and by Windows itself, which cannot look inside the asar.
+extraResources:
+  - from: resources/picked.ps1
+    to: picked.ps1
+  - from: resources/icon.png
+    to: icon.png
+  - from: node_modules/@mediapipe/tasks-vision/LICENSE
+    to: licenses/mediapipe.txt
+  - from: node_modules/three/LICENSE
+    to: licenses/three.txt
+  - from: node_modules/@fontsource-variable/familjen-grotesk/LICENSE
+    to: licenses/familjen-grotesk.txt
+
+win:
+  target: nsis
+  icon: resources/icon.png
+  artifactName: Hanmos-${version}-Setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Hanmos

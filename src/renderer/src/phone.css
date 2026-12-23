@@ -1,0 +1,168 @@
+@import '@fontsource-variable/familjen-grotesk';
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: #2443d6;
+  color: #ffffff;
+  font: 500 19px/1.35 'Familjen Grotesk Variable', system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+header {
+  position: fixed;
+  z-index: 1;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  padding: calc(16px + env(safe-area-inset-top)) 22px 0;
+  font-size: 17px;
+}
+
+/* The arm comes down between the two. */
+#pc {
+  max-width: 30vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#table {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The real picture, so it can be pressed and saved like any other. */
+#print {
+  position: fixed;
+}
+
+#print > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-shadow: 0 3px 10px #070d3366;
+  -webkit-touch-callout: default;
+}
+
+#words {
+  position: relative;
+  padding: 0 22px 26px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: clamp(36px, 11.4vw, 52px);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  max-width: 24em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #1a319f;
+}
+
+progress::-webkit-progress-bar {
+  background: #1a319f;
+}
+
+progress::-webkit-progress-value {
+  background: #ffb51f;
+}
+
+progress::-moz-progress-bar {
+  background: #ffb51f;
+}
+
+footer {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  min-height: calc(80px + env(safe-area-inset-bottom));
+  padding: 0 22px calc(24px + env(safe-area-inset-bottom));
+}
+
+button {
+  flex: 1;
+  min-height: 56px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1c35b4;
+  font: 700 clamp(16px, 4.8vw, 19px) / 1.1 'Familjen Grotesk Variable', system-ui, sans-serif;
+}
+
+button.quiet {
+  background: #1a319f;
+  color: #ffffff;
+}
+
+button:active {
+  scale: 0.98;
+}
+
+button:focus-visible {
+  outline: 3px solid #ffb51f;
+  outline-offset: 3px;
+}
+
+[data-is='air'],
+[data-is='air'] * {
+  touch-action: none;
+}
+
+/* Held sideways: the words go beside the hand. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #words,
+  footer {
+    width: 44%;
+  }
+
+  h1 {
+    font-size: 36px;
+  }
+
+  #table {
+    left: 44%;
+    width: 56%;
+  }
+}

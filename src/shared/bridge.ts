@@ -1,0 +1,55 @@
+import type { Item, Load } from './carry'
+
+/** Everything the see-through layer needs to know to draw itself. */
+export interface Scene {
+  watching: boolean
+  /** Asked for with the hotkey, so the person is waiting for it to say something. */
+  called: boolean
+  load: Load | null
+  phones: number
+  /** Where the mouse was when something was picked up: most likely on the file. */
+  from: { x: number; y: number } | null
+}
+
+/** The hand in front of the camera, so the phone can show the same one. Never written down. */
+export interface Looks {
+  tone: [red: number, green: number, blue: number]
+  left: boolean
+}
+
+export interface Ending {
+  /** Where it came down: on the phone, on this PC, or back where it was. */
+  how: 'phone' | 'pc' | 'back'
+  items: Item[]
+}
+
+export interface Code {
+  /** What the QR code says. Null: this PC is not on any network. */
+  address: string | null
+  phones: number
+  hotkey: string
+}
+
+export interface Bridge {
+  // The layer
+  layerReady(): void
+  moved(move: 'close' | 'open'): void
+  handGone(): void
+  cameraFailed(why: string): void
+  looks(looks: Looks): void
+  onScene(call: (scene: Scene) => void): void
+  onEnding(call: (ending: Ending) => void): void
+  onSay(call: (text: string) => void): void
+  // The window with the code
+  codeReady(): void
+  onCode(call: (code: Code) => void): void
+}
+
+/** What a phone is told. */
+export interface PhoneState {
+  pc: string
+  load: Load | null
+  /** The last thing from a phone that came down on the PC. */
+  landed: string | null
+  looks: Looks | null
+}

@@ -1,0 +1,37 @@
+{
+  "name": "hanmos",
+  "version": "0.1.0",
+  "description": "Grab a file with your hand and drop it on your phone. Close your fist at the webcam, touch your phone, and the file is there.",
+  "main": "./out/main/index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nikeshsundar/hanmos.git"
+  },
+  "homepage": "https://github.com/nikeshsundar/hanmos#readme",
+  "bugs": "https://github.com/nikeshsundar/hanmos/issues",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite preview",
+    "build": "npm run typecheck && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "package": "npm run build && electron-builder --win",
+    "test": "vitest run",
+    "postinstall": "install-electron && node scripts/hand.mjs"
+  },
+  "author": "nikeshsundar",
+  "devDependencies": {
+    "@fontsource-variable/familjen-grotesk": "^5.3.1",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "electron": "^44.13.3",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^5.0.0",
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}
