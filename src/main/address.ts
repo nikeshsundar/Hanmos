@@ -10,6 +10,18 @@ export function addresses(): { name: string; address: string }[] {
   )
 }
 
+const bits = (address: string): number => address.split('.').reduce((all, part) => all * 256 + Number(part), 0)
+
+/** This PC's own address on the network that [peer] is on. */
+export function addressFacing(peer: string): string | null {
+  for (const one of Object.values(networkInterfaces()).flatMap((all) => all ?? [])) {
+    if (one.family !== 'IPv4') continue
+    const mask = bits(one.netmask)
+    if ((bits(one.address) & mask) === (bits(peer) & mask)) return one.address
+  }
+  return null
+}
+
 /**
  * The address a phone on the same Wi-Fi can reach.
  *

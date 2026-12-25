@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import { LARGEST, type Item } from '../shared/carry'
 import { pictureType, safeName, splitName } from '../shared/names'
 import { LONGEST_TEXT, plain, textName } from '../shared/words'
+import type { Knock, Reply } from './knock'
 
 /** A file together with where it is. The place never leaves this PC. A text has none. */
 export interface Held extends Item {
@@ -35,6 +36,10 @@ export interface LinkOptions {
   swiped(items: Held[]): Promise<{ paste: boolean } | null>
   /** What the phone may call this PC. */
   name(): string
+  /** A phone without the key asks to be let in. Null: not now. */
+  knock(name: unknown, from: string): Knock | null
+  /** What the person at this PC said to that. */
+  waitFor(id: string, left: AbortSignal): Promise<Reply>
   /** The Android app has scanned the code. It does not listen, so nothing else would say so. */
   appJoined(): void
   /** How many phones are listening. */
@@ -72,8 +77,8 @@ const isAbout = (error: unknown, ...codes: string[]): boolean =>
 /**
  * The small web server the phone talks to, over the Wi-Fi both are on.
  *
- * The page itself is for anyone. Everything after it needs the key from the QR
- * code, and only what a hand has dropped on the phone can be fetched: there is
+ * The page itself is for anyone, and so is knocking. Everything after that needs
+ * the key, from the QR code or from a yes at this PC, and only what a hand has dropped on the phone can be fetched: there is
  * no address here that lists or opens anything else on the PC.
  */
 export class Link {
@@ -197,6 +202,9 @@ export class Link {
       return this.page(answer, join('assets', asset[1]!))
     }
     if (what === 'POST /pair') return this.pair(request, answer)
+    if (what === 'POST /knock') return this.knock(request, answer)
+    const knock = /^GET \/knock\/([\w-]{36})$/.exec(what)
+    if (knock) return this.waitFor(knock[1]!, answer)
 
     if (!this.knows(request)) return this.say(answer, 401, 'Scan the code on your PC')
 
@@ -264,6 +272,23 @@ export class Link {
     answer.setHeader('Set-Cookie', `${COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`)
     if (app === true) this.options.appJoined()
     this.json(answer, 200, { pc: this.options.name() })
+  }
+
+  private async knock(request: IncomingMessage, answer: ServerResponse): Promise<void> {
+    const { name } = await this.body(request)
+    const one = this.options.knock(name, request.socket.remoteAddress ?? '')
+    if (!one) return this.say(answer, 429, 'Not now')
+    this.json(answer, 200, { id: one.id, number: one.number })
+  }
+
+  /** The only place that gives the key away, and only after a yes at this PC. */
+  private async waitFor(id: string, answer: ServerResponse): Promise<void> {
+    const left = new AbortController()
+    answer.once('close', () => left.abort())
+    const reply = await this.options.waitFor(id, left.signal)
+    if (reply === 'yes') return this.json(answer, 200, { key: this.options.key(), pc: this.options.name() })
+    if (reply === 'wait') return this.json(answer, 200, {})
+    this.say(answer, reply === 'no' ? 403 : 410, reply === 'no' ? 'No' : 'Nobody answered')
   }
 
   private knows(request: IncomingMessage): boolean {

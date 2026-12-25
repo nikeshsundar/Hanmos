@@ -132,7 +132,8 @@ flowchart LR
 - **The camera is off** until you press the hotkey or pick something up on the phone. It goes off again when your hand leaves, or after 25 seconds. The one exception is *Keep the camera on while a phone is connected*, which you have to switch on yourself.
 - **Camera pictures never leave the window that looks at them.** They are not saved. Only your skin colour, and whether it is your left or right hand, goes to your phone so it can show the same hand. Both are forgotten when Hanmos closes.
 - **The hand tracker cannot phone home.** It is Google's MediaPipe, running on your PC. It tries to send usage reports to Google, and Hanmos blocks that.
-- **A phone needs the key in the QR code.** Even then it can only fetch what a hand has dropped on it. It cannot look through your files.
+- **A phone needs a key.** It gets it from the QR code, or when you press **Connect** at the PC. Even then it can only fetch what a hand has dropped on it. It cannot look through your files.
+- **Everybody on your Wi-Fi can see that Hanmos is there,** and what your PC is called. They can also ask to connect. Then the PC shows the name of the phone and a number, and nothing happens unless you press **Connect**. Check that your phone shows the same number.
 - **What you copy is not watched.** Hanmos asks Windows how often the clipboard has changed, not what is in it. It reads it when you close your hand, and only if it is new.
 - **A copied text is never saved to a file**, unless it is longer than 100,000 letters. Until you touch the phone, the phone only hears that there is a text and how long it is. What a password manager has marked as secret is not shown on the PC's screen.
 - **A phone with the key can put files in Downloads and things on your clipboard** without a hand at the PC, because that is what a swipe does. Nothing is opened, no file is replaced, and Windows shows a note each time. *Forget all phones* takes the key away.
@@ -149,7 +150,7 @@ flowchart LR
 | The Android app says "That did not get through" | The PC may have got a new address from the Wi-Fi. Press *Scan again* |
 | "Your PC went quiet" | The phone's screen went dark. Wake it, and the page connects again |
 
-This is version 0.2. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
+This is version 0.3. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
 
 ## For developers
 
@@ -175,6 +176,7 @@ cd android
 | `src/main/index.ts` | Tray, hotkey, camera on and off, picking up and putting down |
 | `src/shared/words.ts` | Copied texts: what is a link, and what was copied just now |
 | `src/main/link.ts` | The web server the phone talks to, and its lock |
+| `src/main/beacon.ts`, `knock.ts` | Answers phones that look for a PC on the Wi-Fi, and lets one in after a yes |
 | `src/renderer/src/tracker.ts` | Finds your hand in the camera picture, on its own thread |
 | `src/renderer/src/pose.ts` | From 21 points to fingers that bend the way fingers do |
 | `src/renderer/src/human.ts` | The hand itself: skin, bones and sleeve |
