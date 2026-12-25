@@ -18,4 +18,5 @@ fun isSwipeUp(dx: Float, dy: Float, speed: Float, room: Float): Boolean {
 private const val FLICK = 650f
 /** Less than this is a finger being put down. */
 private const val SLIP = 24f
-private const val FAR = 0.38f
+/** Of the height of the free part of the screen. */
+const val FAR = 0.38f

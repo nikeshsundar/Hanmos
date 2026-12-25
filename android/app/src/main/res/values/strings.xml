@@ -19,6 +19,7 @@
     <string name="pc_button">Connected to %1$s. Connect to another PC.</string>
 
     <string name="lying_title">Swipe up to send</string>
+    <string name="armed_title">Let go to send</string>
     <string name="lying_action">Send to your PC</string>
     <string name="cancel_button">Cancel</string>
     <string name="scan_again_button">Scan again</string>

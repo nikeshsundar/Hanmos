@@ -11,8 +11,8 @@ android {
         // Android 9. The first that turns photos the right way up by itself.
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     compileOptions {

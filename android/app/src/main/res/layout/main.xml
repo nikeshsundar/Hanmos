@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipChildren="false">
 
     <com.hanmos.android.TableView
         android:id="@+id/table"
@@ -13,16 +14,28 @@
         android:id="@+id/page"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
         android:orientation="vertical"
         android:paddingHorizontal="22dp">
 
         <LinearLayout
+            android:id="@+id/header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:minHeight="56dp">
 
+            <ImageView
+                android:id="@+id/mark"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_marginStart="-3dp"
+                android:layout_marginEnd="6dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/mark_small" />
+
             <TextView
+                android:id="@+id/name"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/app_name"
@@ -51,9 +64,11 @@
             android:layout_weight="1" />
 
         <LinearLayout
+            android:id="@+id/words"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:accessibilityLiveRegion="polite"
+            android:clipChildren="false"
             android:orientation="vertical">
 
             <TextView
@@ -75,19 +90,8 @@
                 android:textSize="18sp" />
         </LinearLayout>
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="@android:style/Widget.Material.ProgressBar.Horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="10dp"
-            android:layout_marginTop="16dp"
-            android:max="1000"
-            android:maxHeight="10dp"
-            android:minHeight="10dp"
-            android:progressDrawable="@drawable/progress"
-            android:visibility="gone" />
-
         <LinearLayout
+            android:id="@+id/presses"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="26dp"

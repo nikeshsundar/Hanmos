@@ -139,7 +139,8 @@ cd android
 | `src/renderer/src/layer.ts` | The hand on the PC's screen and what it holds |
 | `src/renderer/src/phone.ts`, `table.ts` | The page on the phone, and the hand that reaches into it |
 | `resources/picked.ps1` | Asks File Explorer what is selected |
-| `android/…/TableView.kt`, `Swipe.kt` | The Android app: the prints on the table, and what counts as a swipe |
+| `android/…/TableView.kt`, `Swipe.kt` | The Android app: everything that moves on its table, and what counts as a swipe |
+| `android/…/Motion.kt` | The springs it all hangs on, and the scraps of paper |
 | `android/…/Pc.kt` | How the Android app talks to `link.ts` |
 
 Built with Electron, TypeScript and [three.js](https://threejs.org).

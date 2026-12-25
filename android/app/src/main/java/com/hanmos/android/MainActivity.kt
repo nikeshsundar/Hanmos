@@ -12,8 +12,8 @@ import android.provider.MediaStore
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import com.google.zxing.client.android.Intents
@@ -29,7 +29,6 @@ class MainActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var lead: TextView
     private lateinit var pcName: TextView
-    private lateinit var progress: ProgressBar
     private lateinit var first: Button
     private lateinit var second: Button
 
@@ -51,14 +50,17 @@ class MainActivity : Activity() {
         title = findViewById(R.id.title)
         lead = findViewById(R.id.lead)
         pcName = findViewById(R.id.pc)
-        progress = findViewById(R.id.progress)
         first = findViewById(R.id.first)
         second = findViewById(R.id.second)
         makeRoom()
         table.onSwiped = ::send
+        table.onArmed = ::armed
+        table.header = findViewById(R.id.header)
         table.onPlaceTouched = { if (pc == null) scan() else choosePhotos() }
         pcName.setOnClickListener { scan() }
 
+        // Not when something was shared: that is wanted on the table, and at once.
+        if (state == null && intent.action == Intent.ACTION_MAIN) open()
         pc = remembered()
         ready()
         // Opened again from the list of recent apps, it still carries what was shared the last time.
@@ -73,6 +75,21 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         job?.stop()
         super.onDestroy()
+    }
+
+    /** Goes on from what Android shows while an app is loading, if it is new enough to show anything. */
+    private fun open() {
+        val shown = Build.VERSION.SDK_INT >= 31
+        if (shown) splashScreen.setOnExitAnimationListener {
+            it.remove()
+            table.go()
+        }
+        late = 400
+        findViewById<View>(R.id.name).run {
+            alpha = 0f
+            animate().alpha(1f).setStartDelay(late + 200).setDuration(300)
+        }
+        table.open(findViewById(R.id.mark), shown)
     }
 
     /** Clear of the camera hole and the bars, and tells the table how much is left over. */
@@ -104,7 +121,6 @@ class MainActivity : Activity() {
             button.setOnClickListener { press?.does?.invoke() }
         }
         val busy = heading == R.string.sending_title
-        progress.visibility = if (busy) View.VISIBLE else View.GONE
         // A phone that goes to sleep takes its Wi-Fi with it.
         window.run { if (busy) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val name = pc?.name.orEmpty()
@@ -112,7 +128,28 @@ class MainActivity : Activity() {
         pcName.contentDescription = getString(R.string.pc_button, name)
         pcName.visibility = if (name.isEmpty()) View.INVISIBLE else View.VISIBLE
         pcName.isEnabled = !busy
+        arrive()
     }
+
+    /** What it says is there at once, for whoever listens to it. To the eye it comes up line by line. */
+    private fun arrive() {
+        val rise = 22 * resources.displayMetrics.density
+        for ((i, one) in listOf(title, lead, findViewById<View>(R.id.presses)).withIndex()) {
+            one.animate().cancel()
+            one.alpha = 0f
+            one.translationY = rise
+            one.animate().alpha(1f).translationY(0f).setStartDelay(late + i * 50L).setDuration(340).setInterpolator(DecelerateInterpolator(2.2f))
+        }
+        late = 0
+    }
+    private var late = 0L
+
+    /** Far enough up. What it said before comes back if the finger does. */
+    private fun armed(yes: Boolean) {
+        if (yes) said = title.text
+        title.text = if (yes) getString(R.string.armed_title) else said
+    }
+    private var said: CharSequence = ""
 
     private fun askToScan(why: Int = R.string.scan_lead) {
         table.scan()
@@ -163,7 +200,7 @@ class MainActivity : Activity() {
 
     private fun scanned(code: String) {
         val found = Pc.from(code) ?: return askToScan(R.string.scan_other)
-        table.clear()
+        table.search()
         show(R.string.joining_title, "")
         thread {
             val answer = runCatching { Link(found, wayTo(found.host, this)).pair() }
@@ -282,23 +319,23 @@ class MainActivity : Activity() {
         val began = SystemClock.uptimeMillis()
         val link = Link(to, wayTo(to.host, this))
         job = link
-        progress.isIndeterminate = all.any { it.size < 0 }
-        progress.progress = 0
+        val known = all.none { it.size < 0 }
+        table.progress(if (known) 0f else -1f)
         show(R.string.sending_title, words, two = Press(R.string.stop_button) { link.stop() })
         watch(link)
         thread {
             val answer = runCatching {
                 val now = link.hello()
-                upload(link, all)
+                upload(link, all) { if (known) table.post { if (job === link) table.progress(it) } }
                 now
             }
-            // The print needs its time to leave, however fast the Wi-Fi is.
+            // The print needs its time to leave and to arrive, however fast the Wi-Fi is.
             Thread.sleep(maxOf(0, LEAVE_MS - (SystemClock.uptimeMillis() - began)))
             runOnUiThread { sent(link, all, answer) }
         }
     }
 
-    private fun upload(link: Link, all: List<Chosen>) {
+    private fun upload(link: Link, all: List<Chosen>, moved: (Float) -> Unit) {
         val total = all.sumOf { maxOf(it.size, 0) }.coerceAtLeast(1)
         // Those that got there the last time are still there, unless the PC has thrown them away.
         for (again in listOf(false, true)) {
@@ -307,9 +344,10 @@ class MainActivity : Activity() {
             for (one in all) {
                 if (one.id == null) {
                     val from = try { contentResolver.openInputStream(one.uri) } catch (_: Exception) { null } ?: throw Unreadable(one.name)
-                    one.id = from.use { link.send(one.name, it) { sent -> progress.post { progress.progress = ((done + sent) * 1000 / total).toInt() } } }
+                    one.id = from.use { link.send(one.name, it) { sent -> moved((done + sent).toFloat() / total) } }
                 }
                 done += maxOf(one.size, 0)
+                moved(done.toFloat() / total)
             }
             try {
                 return link.swipe(all.map { it.id!! })
@@ -323,7 +361,7 @@ class MainActivity : Activity() {
 
     /** Stops it when the Wi-Fi has gone. Android would go on hoping for a quarter of an hour. */
     private fun watch(link: Link) {
-        progress.postDelayed({
+        table.postDelayed({
             if (job !== link) return@postDelayed
             if (link.isStuck(System.currentTimeMillis())) {
                 stuck = true
@@ -352,7 +390,7 @@ class MainActivity : Activity() {
                 remember(null)
                 return askToScan(R.string.scan_forgotten)
             }
-            table.comeBack()
+            table.comeBack(upset = !byHand)
             if (byHand) return lying()
             val text = when {
                 why is Unreadable -> getString(R.string.unreadable_lead, shortName(why.name))
@@ -368,6 +406,6 @@ class MainActivity : Activity() {
     private companion object {
         const val CHOOSE = 1
         const val SCAN = 2
-        const val LEAVE_MS = 420L
+        const val LEAVE_MS = 800L
     }
 }
