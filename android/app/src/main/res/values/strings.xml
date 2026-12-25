@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hanmos</string>
+
+    <string name="look_title">Connect to your PC</string>
+    <string name="look_lead">Looking around on your Wi-Fi. Hanmos must be running on the PC.</string>
+    <string name="look_found">Found it on your Wi-Fi.</string>
+    <string name="look_found_many">Which one is yours?</string>
+    <string name="look_nobody">No PC has answered yet. It must be on the same Wi-Fi, with Hanmos running. Or right-click the Hanmos icon by its clock, choose “Connect a phone” and scan the code.</string>
+    <string name="connect_button">Connect to %1$s</string>
+    <string name="connect_again_button">Connect again</string>
+    <string name="knock_title">Now press Connect on the PC</string>
+    <string name="knock_lead">%1$s asks if this is your phone. Both show the number %2$d.</string>
+    <string name="knock_no">Somebody at the PC said no.</string>
+    <string name="knock_late">Nobody pressed Connect on the PC. Try it again.</string>
+    <string name="knock_busy">Your PC does not want to be asked right now. Try again in a minute.</string>
+    <string name="scan_button">Scan the code</string>
+    <string name="scan_prompt">Point it at the code on your PC</string>
+    <string name="scan_other">That is not a code from Hanmos. Choose “Connect a phone” on your PC and scan the one it shows.</string>
+    <string name="scan_old">Hanmos on your PC is older than this app. Update it there, then scan the code again.</string>
+    <string name="scan_forgotten">Your PC does not know this phone any more. Connect again.</string>
+    <string name="scan_lost">Your PC did not answer. Both must be on the same Wi-Fi, and Windows must let Hanmos use the network.</string>
+    <string name="joining_title">Finding your PC</string>
+
+    <string name="ready_title">Send something to your PC</string>
+    <string name="ready_lead">Choose it, or share it here from any app. Or just copy it and open Hanmos.</string>
+    <string name="photos_button">Photos</string>
+    <string name="files_button">Files</string>
+    <string name="paste_button">Paste</string>
+    <string name="copied_text">The text you copied</string>
+    <string name="copied_link">The link you copied</string>
+    <string name="nothing_copied">There is nothing to paste. Copy something first.</string>
+    <string name="pc_button">Connected to %1$s. Connect to another PC.</string>
+
+    <string name="lying_title">Swipe up to send</string>
+    <string name="armed_title">Let go to send</string>
+    <string name="lying_action">Send to your PC</string>
+    <string name="cancel_button">Cancel</string>
+
+    <string name="sending_title">On its way</string>
+    <string name="stop_button">Stop</string>
+    <string name="sent_title">It is on your PC</string>
+    <string name="sent_lead">%1$s is in Downloads.</string>
+    <string name="sent_many_lead">%1$s are in Downloads.</string>
+    <string name="sent_paste">Press Ctrl+V there to paste it.</string>
+    <string name="sent_paste_too">%1$s Ctrl+V pastes it there too.</string>
+    <string name="another_button">Send another</string>
+    <string name="done_button">Done</string>
+
+    <string name="lost_title">That did not get through</string>
+    <string name="lost_lead">Check that Hanmos is running and both are on the same Wi-Fi. Then swipe again.</string>
+    <string name="full_lead">Your PC could not save it in Downloads. Is its disk full? Then swipe again.</string>
+    <string name="unreadable_lead">This phone would not open %1$s. Choose it once more.</string>
+
+    <string name="heavy">%1$s is too big to carry. %2$s is the most.</string>
+    <string name="not_a_file">There was nothing in it that can be sent.</string>
+    <string name="first_of">The first %1$d of %2$d: %3$s</string>
+    <string name="and_more">%1$s and %2$d more</string>
+    <string name="no_app">This phone has no app to choose files with</string>
+</resources>

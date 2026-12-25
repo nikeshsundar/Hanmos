@@ -7,7 +7,7 @@
 **Close your fist at the webcam and the file is in your hand. Touch your phone and it is there.**<br>
 No cable, no cloud, no account, nothing to install on the phone.
 
-**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[copy and paste](#copy-here-paste-there)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
+**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[copy and paste](#copy-here-paste-there)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
 
 ![Free](https://img.shields.io/badge/price-%240-2443d6?style=flat-square&labelColor=14182b)
 ![Windows 10 and 11](https://img.shields.io/badge/windows-10%20%2F%2011-2443d6?style=flat-square&labelColor=14182b)
@@ -47,7 +47,7 @@ You need Windows 10 or 11 and a webcam.
 
 Windows may say it does not know this app, because the installer is not signed. Signing costs money every year. Choose **More info**, then **Run anyway**. If you would rather not, [run it from the code](#for-developers).
 
-The hand comes up holding a code. Scan it with your phone's camera, keep that page open, and you are connected. If Windows asks whether Hanmos may use the network, choose **Allow**.
+The hand comes up holding a code. Scan it with your phone's camera, keep that page open, and you are connected. With the [Android app](#the-android-app) there is nothing to scan. If Windows asks whether Hanmos may use the network, choose **Allow**.
 
 ## PC to phone
 
@@ -81,6 +81,37 @@ Photos and files you send from the phone are ready to paste as well: into a chat
 - A file you clicked in a folder comes before anything you copied.
 - To carry a part of the screen, press <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, draw around it, and close your hand.
 
+## The Android app
+
+Nobody needs it, but from an Android phone it is the quickest way: **swipe something up, and it is on the PC.** No hand and no camera.
+
+<div align="center">
+
+<a href="docs/launch-android.mp4?raw=true"><img src="docs/launch-android.webp" width="300" alt="The launch video of Hanmos for Android. A finger swipes a photo up and off the phone, and it lands on the PC."></a>
+
+**[Get it with sound](docs/launch-android.mp4?raw=true)** &nbsp;·&nbsp; 28 seconds, 9 MB
+
+</div>
+
+**[Get the APK](android/Hanmos-0.3.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
+
+1. **Press Connect.** The app looks around on your Wi-Fi and shows your PC. Your PC then asks if that is your phone, and both show the same number. Press **Connect** there too. That is once and for all.
+2. **Copy something** in any app, a text, a link or a picture, and open Hanmos. It is already lying there. Or choose photos or files, or press *Share* in another app and pick Hanmos.
+3. **Swipe up.** <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it on the PC. Photos and files are in Downloads as well.
+
+It only offers what you copied in the last two minutes, and nothing leaves the phone before you swipe. What a password manager has marked as secret is not offered: for that, press **Paste**.
+
+If your PC does not turn up, press **Scan the code** instead. It is the same code as for the page: right-click the icon by the clock, *Connect a phone…* When the Wi-Fi gives your PC a new address, the app finds it again by itself.
+
+It needs Android 9 or newer and a Hanmos on the PC that is as new as the app, and it only sends. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there: Android cuts the line of an app you have left.
+
+To build it yourself you need JDK 17 or newer and the Android SDK, which [Android Studio](https://developer.android.com/studio) brings along. Turn on USB debugging on the phone, plug it in, and:
+
+```powershell
+cd android
+.\gradlew installDebug
+```
+
 ## How it works
 
 ```mermaid
@@ -107,7 +138,7 @@ flowchart LR
 - **Everybody on your Wi-Fi can see that Hanmos is there,** and what your PC is called. They can also ask to connect. Then the PC shows the name of the phone and a number, and nothing happens unless you press **Connect**. Check that your phone shows the same number.
 - **What you copy is not watched.** Hanmos asks Windows how often the clipboard has changed, not what is in it. It reads it when you close your hand, and only if it is new.
 - **A copied text is never saved to a file**, unless it is longer than 100,000 letters. Until you touch the phone, the phone only hears that there is a text and how long it is. What a password manager has marked as secret is not shown on the PC's screen.
-- **A phone with the key can put files in Downloads and things on your clipboard** without a hand at the PC. Nothing is opened, no file is replaced, and Windows shows a note each time. *Forget all phones* takes the key away.
+- **A phone with the key can put files in Downloads and things on your clipboard** without a hand at the PC, because that is what a swipe does. Nothing is opened, no file is replaced, and Windows shows a note each time. *Forget all phones* takes the key away.
 - **The Wi-Fi link is not encrypted.** Browsers only allow that with a certificate, which a home PC does not have. On a network you share with strangers, someone with the right tools could read a file on its way. Use your phone's hotspot there.
 
 ## If something is wrong
@@ -118,6 +149,8 @@ flowchart LR
 | It works at home but not at college | That Wi-Fi keeps devices apart. Turn on the phone's hotspot and connect the PC to it |
 | The hand is not seen | Come closer, turn on a light, show the whole hand |
 | <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes something else | Something was copied on the PC after it. Files are still in Downloads. A text has to be sent again |
+| The Android app says "That did not get through" | The PC is off, asleep or on another Wi-Fi. If it is a new PC, press *Connect again* |
+| The Android app does not find the PC | Both need the same Wi-Fi, and Hanmos must be running. Some Wi-Fis keep devices apart, as at a college: use the phone's hotspot. Or scan the code |
 | "Your PC went quiet" | The phone's screen went dark. Wake it, and the page connects again |
 
 This is version 0.3. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
@@ -134,6 +167,10 @@ npm run dev         # Hanmos, straight from the code
 npm test            # hand shapes, names, what a phone may and may not do
 npm run typecheck
 npm run package     # release/Hanmos-Setup.exe
+
+cd android
+.\gradlew testDebugUnitTest lintDebug
+.\gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ```
 
 | Where | What |
@@ -149,6 +186,10 @@ npm run package     # release/Hanmos-Setup.exe
 | `src/renderer/src/layer.ts` | The hand on the PC's screen and what it holds |
 | `src/renderer/src/phone.ts`, `table.ts` | The page on the phone, and the hand that reaches into it |
 | `resources/picked.ps1` | Asks File Explorer what is selected, and puts files on the clipboard |
+| `android/…/TableView.kt`, `Swipe.kt` | The Android app: everything that moves on its table, and what counts as a swipe |
+| `android/…/Motion.kt` | The springs it all hangs on, and the scraps of paper |
+| `android/…/Pc.kt` | How the Android app talks to `link.ts` |
+| `android/…/Nearby.kt` | How it finds the PC on the Wi-Fi, by asking `beacon.ts` |
 
 Built with Electron, TypeScript and [three.js](https://threejs.org).
 
@@ -157,7 +198,8 @@ Built with Electron, TypeScript and [three.js](https://threejs.org).
 - [MediaPipe](https://github.com/google-ai-edge/mediapipe) for finding the hand (Apache 2.0)
 - [MakeHuman](http://www.makehumancommunity.org) for the body it was cut from, by `scripts/hand-model.py` (CC0)
 - [Familjen Grotesk](https://github.com/Familjen/Familjen-Grotesk) for the letters (OFL 1.1)
+- [ZXing](https://github.com/zxing/zxing) and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) for reading the code in the Android app (Apache 2.0)
 - NASA for the photos in the films
-- Frank Wen's FluidR3 for the instruments in the launch video (MIT)
+- Frank Wen's FluidR3 for the instruments in the launch videos (MIT)
 
 [MIT](LICENSE) © nikeshsundar

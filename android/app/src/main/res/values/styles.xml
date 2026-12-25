@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Hanmos" parent="Hanmos.Base" />
+
+    <style name="Hanmos.Base" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/table</item>
+        <item name="android:colorAccent">@color/sleeve</item>
+        <item name="android:windowBackground">@color/table</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:textColorPrimary">@color/paper</item>
+        <item name="android:fontFamily">@font/familjen</item>
+    </style>
+
+    <style name="Press" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:background">@drawable/press</item>
+        <item name="android:stateListAnimator">@animator/press</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">@font/familjen</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Press.Quiet">
+        <item name="android:background">@drawable/press_quiet</item>
+        <item name="android:textColor">@color/paper</item>
+    </style>
+</resources>

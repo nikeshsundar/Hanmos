@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as on the PC and on the page: src/renderer/src/phone.css -->
+<resources>
+    <color name="table">#2443D6</color>
+    <color name="deep">#1A319F</color>
+    <color name="ink">#1C35B4</color>
+    <color name="sleeve">#FFB51F</color>
+    <color name="paper">#FFFFFF</color>
+</resources>
