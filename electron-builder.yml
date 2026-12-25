@@ -25,10 +25,11 @@ extraResources:
 win:
   target: nsis
   icon: resources/icon.png
-  artifactName: Hanmos-${version}-Setup.${ext}
+  # The same name in every version, so that one link always leads to the newest.
+  artifactName: Hanmos-Setup.${ext}
 
+# One double-click: it installs for this person only, asks nothing, and starts.
 nsis:
-  oneClick: false
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
   shortcutName: Hanmos

@@ -7,7 +7,7 @@
 **Close your fist at the webcam and the file is in your hand. Touch your phone and it is there.**<br>
 No cable, no cloud, no account, nothing to install on the phone.
 
-**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
+**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[copy and paste](#copy-here-paste-there)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
 
 ![Free](https://img.shields.io/badge/price-%240-2443d6?style=flat-square&labelColor=14182b)
 ![Windows 10 and 11](https://img.shields.io/badge/windows-10%20%2F%2011-2443d6?style=flat-square&labelColor=14182b)
@@ -41,39 +41,49 @@ The hand on the screen does what yours does, finger by finger. It knows left fro
 
 ## Get it
 
-You need Windows 10 or 11, a webcam and [Node.js](https://nodejs.org) 20.19 or newer.
+You need Windows 10 or 11 and a webcam.
 
-```powershell
-git clone https://github.com/nikeshsundar/hanmos.git
-cd hanmos
-npm install
-npm run dev
-```
+**[Download Hanmos for Windows](https://github.com/nikeshsundar/hanmos/releases/latest/download/Hanmos-Setup.exe)** and double-click it. It installs itself and starts. There is nothing to choose.
+
+Windows may say it does not know this app, because the installer is not signed. Signing costs money every year. Choose **More info**, then **Run anyway**. If you would rather not, [run it from the code](#for-developers).
 
 The hand comes up holding a code. Scan it with your phone's camera, keep that page open, and you are connected. If Windows asks whether Hanmos may use the network, choose **Allow**.
 
 ## PC to phone
 
-1. **Click a file** in a folder or on the desktop. Several work too. With nothing selected, Hanmos takes the whole screen, which peels off like a sheet of paper.
+1. **Click a file** in a folder or on the desktop. Several work too. Or **copy some text, a link or a picture** anywhere. With neither, Hanmos takes the whole screen, which peels off like a sheet of paper.
 2. **Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd>.** The camera comes on.
 3. **Show it an open hand, then close it.** You are holding the file.
-4. **Touch your phone.** The hand lets go, and the file is yours to keep.
+4. **Touch your phone.** The hand lets go, and the file is yours to keep. A text has a **Copy** button, and a link opens.
 
 ## Phone to PC
 
 <img src="docs/phone-to-pc.webp" width="100%" alt="On the phone a hand picks up a photo of an astronaut and takes it away. On the PC a fist appears holding it, opens, and the photo drops into place.">
 
-1. **Press "Send a photo or file"** on the phone and choose one.
+1. **Press "Photo or file"** on the phone and choose one.
 2. **Touch it.** The hand takes it away.
-3. **Close your hand at the PC's camera, then open it.** The file is in Downloads.
+3. **Close your hand at the PC's camera, then open it.** The file is in Downloads, and <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it.
 
 <kbd>Esc</kbd> puts everything back and turns the camera off. So does opening your hand again over the PC.
 
 Right-click the icon by the clock to connect another phone, forget all phones, or keep the camera on so you never need the hotkey.
 
+## Copy here, paste there
+
+| | Copy | Then | Paste |
+| --- | --- | --- | --- |
+| **Phone to PC** | A text, a link or a picture, on the phone | Press **Paste** on the phone page, then press and hold the white sheet and choose *Paste* | <kbd>Ctrl</kbd>+<kbd>V</kbd> in Windows |
+| **PC to phone** | A text, a link or a picture, with <kbd>Ctrl</kbd>+<kbd>C</kbd> | Close your hand, touch the phone | **Copy** on the phone, then paste it anywhere |
+
+Photos and files you send from the phone are ready to paste as well: into a chat, a document or a folder.
+
+- What you copied on the PC counts for a minute and a half. After that, a closed hand takes the screen again.
+- A file you clicked in a folder comes before anything you copied.
+- To carry a part of the screen, press <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, draw around it, and close your hand.
+
 ## The Android app
 
-Nobody needs it, but from an Android phone it is the quickest way: **swipe a photo up, and it is in Downloads on the PC.** No hand and no camera.
+Nobody needs it, but from an Android phone it is the quickest way: **swipe something up, and it is on the PC.** No hand and no camera.
 
 <div align="center">
 
@@ -83,11 +93,13 @@ Nobody needs it, but from an Android phone it is the quickest way: **swipe a pho
 
 </div>
 
-**[Get the APK](android/Hanmos-0.1.1.apk)** and open it on your phone. Android asks first, because it does not come from the Play Store.
+**[Get the APK](android/Hanmos-0.2.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
 
 1. **Scan the code once,** from inside the app. It is the same code: right-click the icon by the clock, *Connect a phone…*
-2. **Choose photos or files,** or press *Share* in any other app and pick Hanmos.
-3. **Swipe up.**
+2. **Copy something** in any app, a text, a link or a picture, and open Hanmos. It is already lying there. Or choose photos or files, or press *Share* in another app and pick Hanmos.
+3. **Swipe up.** <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it on the PC. Photos and files are in Downloads as well.
+
+It only offers what you copied in the last two minutes, and nothing leaves the phone before you swipe. What a password manager has marked as secret is not offered: for that, press **Paste**.
 
 It needs Android 9 or newer and a Hanmos on the PC that is as new as the app, and it only sends. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there: Android cuts the line of an app you have left.
 
@@ -105,9 +117,9 @@ flowchart LR
   camera["Webcam"] --> tracker["Hand tracker<br/>21 points, on your PC"]
   tracker --> grip{"Open or<br/>closed?"}
   tracker --> hand["3D hand<br/>on your screen"]
-  grip -- closed --> file["The file selected<br/>in File Explorer"]
+  grip -- closed --> file["The file you clicked,<br/>or what you copied"]
   file -- "your own Wi-Fi" --> phone["A page in your<br/>phone's browser"]
-  phone -- "your own Wi-Fi" --> downloads["Downloads"]
+  phone -- "your own Wi-Fi" --> downloads["Downloads<br/>and Ctrl+V"]
   grip -- opened --> downloads
 ```
 
@@ -121,7 +133,9 @@ flowchart LR
 - **Camera pictures never leave the window that looks at them.** They are not saved. Only your skin colour, and whether it is your left or right hand, goes to your phone so it can show the same hand. Both are forgotten when Hanmos closes.
 - **The hand tracker cannot phone home.** It is Google's MediaPipe, running on your PC. It tries to send usage reports to Google, and Hanmos blocks that.
 - **A phone needs the key in the QR code.** Even then it can only fetch what a hand has dropped on it. It cannot look through your files.
-- **A phone with the key can put files in Downloads** without a hand at the PC, because that is what a swipe does. Nothing is opened or replaced, and Windows shows a note each time. *Forget all phones* takes the key away.
+- **What you copy is not watched.** Hanmos asks Windows how often the clipboard has changed, not what is in it. It reads it when you close your hand, and only if it is new.
+- **A copied text is never saved to a file**, unless it is longer than 100,000 letters. Until you touch the phone, the phone only hears that there is a text and how long it is. What a password manager has marked as secret is not shown on the PC's screen.
+- **A phone with the key can put files in Downloads and things on your clipboard** without a hand at the PC, because that is what a swipe does. Nothing is opened, no file is replaced, and Windows shows a note each time. *Forget all phones* takes the key away.
 - **The Wi-Fi link is not encrypted.** Browsers only allow that with a certificate, which a home PC does not have. On a network you share with strangers, someone with the right tools could read a file on its way. Use your phone's hotspot there.
 
 ## If something is wrong
@@ -131,17 +145,24 @@ flowchart LR
 | The page does not open on the phone | Both need the same Wi-Fi, and the phone must not be on mobile data. Allow Hanmos in the Windows firewall, and in your antivirus if it has its own |
 | It works at home but not at college | That Wi-Fi keeps devices apart. Turn on the phone's hotspot and connect the PC to it |
 | The hand is not seen | Come closer, turn on a light, show the whole hand |
+| <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes something else | Something was copied on the PC after it. Files are still in Downloads. A text has to be sent again |
 | The Android app says "That did not get through" | The PC may have got a new address from the Wi-Fi. Press *Scan again* |
 | "Your PC went quiet" | The phone's screen went dark. Wake it, and the page connects again |
 
-This is version 0.1. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
+This is version 0.2. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
 
 ## For developers
 
+You need [Node.js](https://nodejs.org) 20.19 or newer.
+
 ```powershell
+git clone https://github.com/nikeshsundar/hanmos.git
+cd hanmos
+npm install
+npm run dev         # Hanmos, straight from the code
 npm test            # hand shapes, names, what a phone may and may not do
 npm run typecheck
-npm run package     # release/Hanmos-<version>-Setup.exe
+npm run package     # release/Hanmos-Setup.exe
 
 cd android
 .\gradlew testDebugUnitTest lintDebug
@@ -152,13 +173,14 @@ cd android
 | --- | --- |
 | `src/shared/grip.ts` | Turns hand shapes into "closed" and "opened" |
 | `src/main/index.ts` | Tray, hotkey, camera on and off, picking up and putting down |
+| `src/shared/words.ts` | Copied texts: what is a link, and what was copied just now |
 | `src/main/link.ts` | The web server the phone talks to, and its lock |
 | `src/renderer/src/tracker.ts` | Finds your hand in the camera picture, on its own thread |
 | `src/renderer/src/pose.ts` | From 21 points to fingers that bend the way fingers do |
 | `src/renderer/src/human.ts` | The hand itself: skin, bones and sleeve |
 | `src/renderer/src/layer.ts` | The hand on the PC's screen and what it holds |
 | `src/renderer/src/phone.ts`, `table.ts` | The page on the phone, and the hand that reaches into it |
-| `resources/picked.ps1` | Asks File Explorer what is selected |
+| `resources/picked.ps1` | Asks File Explorer what is selected, and puts files on the clipboard |
 | `android/…/TableView.kt`, `Swipe.kt` | The Android app: everything that moves on its table, and what counts as a swipe |
 | `android/…/Motion.kt` | The springs it all hangs on, and the scraps of paper |
 | `android/…/Pc.kt` | How the Android app talks to `link.ts` |

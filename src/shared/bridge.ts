@@ -23,6 +23,8 @@ export interface Ending {
   /** Where it came down: on the phone, on this PC, or back where it was. Swiped ones never were in the hand. */
   how: 'phone' | 'pc' | 'back' | 'swiped'
   items: Item[]
+  /** It is on the clipboard of this PC too. */
+  paste?: boolean
 }
 
 export interface Code {
@@ -54,5 +56,7 @@ export interface PhoneState {
   load: Load | null
   /** The last thing from a phone that came down on the PC. */
   landed: string | null
+  /** And Ctrl+V pastes it there. */
+  paste: boolean
   looks: Looks | null
 }

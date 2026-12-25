@@ -67,6 +67,37 @@ header {
   -webkit-touch-callout: default;
 }
 
+/* A text from the PC, to read and copy. And a sheet to paste on. */
+#print > .paper {
+  padding: 22px;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  overflow: auto;
+  resize: none;
+  background: #ffffff;
+  color: #101a4d;
+  font: 500 19px/1.4 'Familjen Grotesk Variable', system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#print > .paper.few {
+  font-size: 27px;
+  line-height: 1.25;
+}
+
+#print > .paper.link {
+  color: #2443d6;
+}
+
+#print > .paper:empty::before {
+  content: 'Press and hold here';
+  color: #5b6690;
+}
+
 #words {
   position: relative;
   padding: 0 22px 26px;

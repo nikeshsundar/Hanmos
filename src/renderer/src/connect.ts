@@ -46,7 +46,7 @@ function draw(): void {
   stuck!.setAttribute('aria-expanded', String(helping))
   if (is === 'connected') {
     title!.textContent = 'Your phone is ready'
-    lead!.textContent = now.joined === 'app' ? 'Choose a photo in the app and swipe it up. It lands in Downloads here.' : 'Keep its page open. Now try it:'
+    lead!.textContent = now.joined === 'app' ? 'Choose a photo in the app and swipe it up. It lands in Downloads here, and Ctrl+V pastes it.' : 'Keep its page open. Now try it:'
   } else if (is === 'offline') {
     title!.textContent = 'This PC is not on a network'
     lead!.textContent = 'Connect it to the same Wi-Fi as your phone, and the code will appear here.'

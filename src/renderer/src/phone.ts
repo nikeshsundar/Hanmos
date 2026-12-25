@@ -1,6 +1,7 @@
 import type { PhoneState } from '../../shared/bridge'
 import { LARGEST, type Item } from '../../shared/carry'
 import { describe, pictureType, sizeText } from '../../shared/names'
+import { LONGEST_TEXT, letters, linkIn, plain, textName } from '../../shared/words'
 import type { Resting, Table } from './table'
 
 /**
@@ -11,7 +12,7 @@ import type { Resting, Table } from './table'
  * The words and buttons come first and work alone. The hand is loaded after
  * them, and a phone that cannot draw it still sends and catches.
  */
-type Is = 'joining' | 'scan' | 'lost' | 'idle' | 'air' | 'landed' | 'sending' | 'holding' | 'carried' | 'sent'
+type Is = 'joining' | 'scan' | 'lost' | 'idle' | 'air' | 'landed' | 'pasting' | 'sending' | 'holding' | 'carried' | 'sent'
 
 const element = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
 const [title, lead, pc, print] = [element('title'), element('lead'), element('pc'), element('print')]
@@ -39,7 +40,7 @@ function show(next: Is, heading: string, text: string, ...buttons: Button[]): vo
   is = next
   document.body.dataset['is'] = next
   progress.hidden = next !== 'sending'
-  if (next !== 'landed' && next !== 'holding') print.hidden = true
+  if (next !== 'landed' && next !== 'holding' && next !== 'pasting') print.hidden = true
   title.textContent = heading
   lead.textContent = text
   for (const [i, button] of [first, second].entries()) {
@@ -50,11 +51,12 @@ function show(next: Is, heading: string, text: string, ...buttons: Button[]): vo
   }
 }
 
-const choose: Button = { text: 'Send a photo or file', press: () => files.click() }
+const choose: Button = { text: 'Photo or file', press: () => files.click() }
+const pasted: Button = { text: 'Paste', press: paste }
 
 function idle(): void {
   mine = null
-  show('idle', 'Grab something on your PC', 'Close your hand on it there, then touch here.', choose)
+  show('idle', 'Grab something on your PC', 'Close your hand on it there, then touch here. Or send something from this phone.', choose, pasted)
   onTable((table) => table.open())
 }
 
@@ -90,7 +92,7 @@ async function picture(source: string): Promise<HTMLImageElement | null> {
 }
 
 /** A print of every file, the first with the picture it was given. */
-async function printsOf(items: Pick<Item, 'name' | 'picture'>[], sources: string[]): Promise<HTMLCanvasElement[]> {
+async function printsOf(items: Pick<Item, 'name' | 'picture' | 'text'>[], sources: string[]): Promise<HTMLCanvasElement[]> {
   await loading
   if (!prints) return []
   return Promise.all(
@@ -122,13 +124,12 @@ function heard(next: PhoneState): void {
     if (is === 'sending') return
     mine = null
     const same = is === 'air' && was === load.items[0]?.id
-    const size = load.items.reduce((sum, one) => sum + one.size, 0)
-    show('air', 'Touch to take it', `${describe(load.items)}, ${sizeText(size)}`)
+    show('air', 'Touch to take it', about(load.items))
     if (!same) void offer(load.items)
     return
   }
   if (mine && !load && next.landed && mine.ids.includes(next.landed) && (is === 'carried' || is === 'holding' || is === 'lost')) {
-    show('sent', 'It is on your PC', `${describe(mine.names)} is in Downloads.`, { text: 'Send another', press: () => files.click() }, { text: 'Done', press: idle })
+    show('sent', 'It is on your PC', arrived(mine.names, next.paste), { text: 'Send another', press: () => files.click() }, { text: 'Done', press: idle })
     onTable((one) => one.open())
     mine = null
     return
@@ -214,9 +215,9 @@ async function grab(): Promise<void> {
 
 async function landed(items: Item[]): Promise<void> {
   const [item] = items
-  const size = sizeText(items.reduce((sum, one) => sum + one.size, 0))
+  if (item!.text !== undefined) return read(item!.text)
   const how = APPLE ? (item!.picture ? 'Press and hold the picture to put it in Photos.' : 'Press Save to keep it.') : 'It is in your Downloads.'
-  show('landed', 'Got it', `${describe(items)}, ${size}. ${how}`, { text: APPLE ? 'Save' : 'Save again', press: () => save(items) }, { text: 'Done', press: next })
+  show('landed', 'Got it', `${about(items)}. ${how}`, { text: APPLE ? 'Save' : 'Save again', press: () => save(items) }, { text: 'Done', press: next })
   if (!APPLE) save(items)
   const still = (): boolean => is === 'landed' && title.textContent === 'Got it'
   const [place, image] = await Promise.all([table?.letGo() ?? null, item!.picture ? picture(`/see/${item!.id}`) : null])
@@ -232,6 +233,40 @@ async function landed(items: Item[]): Promise<void> {
     const [drawn] = await printsOf([item!], [])
     if (still()) overlay(drawn, null)
   }
+}
+
+/** What was copied on the PC. */
+async function read(text: string): Promise<void> {
+  const link = linkIn(text)
+  const page = document.createElement('textarea')
+  page.className = `paper${text.length < 90 ? ' few' : ''}${link ? ' link' : ''}`
+  page.readOnly = true
+  page.value = text
+  page.ariaLabel = link ? 'The link' : 'The text'
+  const [done, copy]: Button[] = [{ text: 'Done', press: next }, { text: 'Copy', press: () => (copyFrom(page) ? tell('Copied', 'Now paste it wherever you like.') : tell('Got it', 'Press and hold it to copy it.')) }]
+  const tell = (heading: string, words: string): void => {
+    show('landed', heading, words, ...(link ? [{ text: 'Open it', press: () => open(link) }, heading === 'Copied' ? done! : copy!] : [copy!, done!]))
+  }
+  tell('Got it', link ? `A link to ${new URL(link).host}.` : `${letters(text.length)}. Press Copy, then paste it wherever you like.`)
+  const place = (await table?.letGo()) ?? null
+  if (is !== 'landed') return
+  overlay(page, place)
+  table?.hide(true)
+}
+
+/** The new way of copying is only for pages with https. This one works everywhere, but only during a touch. */
+function copyFrom(page: HTMLTextAreaElement): boolean {
+  page.focus({ preventScroll: true })
+  page.setSelectionRange(0, page.value.length)
+  try {
+    return document.execCommand('copy')
+  } catch {
+    return false
+  }
+}
+
+function open(link: string): void {
+  Object.assign(document.createElement('a'), { href: link, target: '_blank', rel: 'noopener noreferrer' }).click()
 }
 
 /** Whatever has come up in the meantime. */
@@ -265,7 +300,8 @@ files.addEventListener('change', () => {
 
 let laid: HTMLCanvasElement[] = []
 
-async function send(chosen: File[]): Promise<void> {
+/** [straight]: onto the PC at once, without waiting for a hand. */
+async function send(chosen: File[], straight = false): Promise<void> {
   const total = chosen.reduce((sum, one) => sum + one.size, 0)
   let [stopped, done] = [false, 0]
   mine = null
@@ -291,12 +327,13 @@ async function send(chosen: File[]): Promise<void> {
     }
     await drawn
     if (stopped) return next()
-    mine = { ids, names: chosen.map(({ name }) => ({ name })) }
+    const names = chosen.map(({ name }) => ({ name }))
+    if (straight) return await swipe(ids, names)
+    mine = { ids, names }
     hold()
   } catch {
     if (stopped) return next()
-    show('idle', 'That did not get through', 'Check the Wi-Fi and try again.', choose)
-    onTable((one) => one.open())
+    failed()
   }
 }
 
@@ -311,6 +348,90 @@ function put(file: File, sent: (bytes: number) => void): Promise<string> {
     request.onerror = request.onabort = () => reject(new Error('Stopped'))
     request.send(file)
   })
+}
+
+function failed(why = 'Check the Wi-Fi and try again.'): void {
+  show('idle', 'That did not get through', why, choose, pasted)
+  onTable((one) => one.open())
+}
+
+// ---- Pasting ------------------------------------------------------------------------------
+
+/**
+ * A page without https may not look at what was copied. But it is given
+ * whatever somebody pastes, so there has to be a place to do that.
+ */
+const sheet = document.createElement('div')
+sheet.className = 'paper'
+sheet.contentEditable = 'true'
+sheet.role = 'textbox'
+sheet.ariaLabel = 'Paste here'
+sheet.ariaMultiLine = 'true'
+sheet.addEventListener('paste', (event) => {
+  event.preventDefault()
+  const [some, text] = [[...(event.clipboardData?.files ?? [])].slice(0, 20), event.clipboardData?.getData('text/plain') ?? '']
+  if (text.trim()) void write(text)
+  else if (some.length > 0) void send(some, true)
+  else lead.textContent = 'There is nothing on it that can be sent. Copy a text, a link or a photo first.'
+})
+
+function paste(): void {
+  show(
+    'pasting',
+    'Paste it here',
+    'Press and hold the white sheet, then choose Paste. It goes straight to your PC.',
+    { text: 'Send', press: () => (sheet.innerText.trim() ? void write(sheet.innerText) : sheet.focus()) },
+    { text: 'Cancel', press: next }
+  )
+  sheet.replaceChildren()
+  onTable((one) => one.away())
+  overlay(sheet, null)
+  fitSheet()
+  sheet.focus({ preventScroll: true })
+}
+
+/** Between the name of the PC and the words, however much the keyboard leaves of it. */
+function fitSheet(): void {
+  if (is !== 'pasting') return
+  const [top, end] = [58, element('words').getBoundingClientRect().top - 22]
+  Object.assign(print.style, { left: '22px', top: `${top}px`, width: `${innerWidth - 44}px`, height: `${Math.min(Math.max(end - top, 60), 340)}px`, rotate: '0rad' })
+}
+addEventListener('resize', fitSheet)
+
+async function write(text: string): Promise<void> {
+  const words = plain(text)
+  const name = textName(words)
+  if (words.length > LONGEST_TEXT) return send([new File([words], 'Pasted text.txt', { type: 'text/plain' })], true)
+  show('sending', 'On its way', `${name}, ${letters(words.length)}`)
+  progress.removeAttribute('value')
+  try {
+    const answer = await fetch('/send?text', { method: 'PUT', body: words })
+    if (!answer.ok) throw new Error(String(answer.status))
+    await swipe([((await answer.json()) as { id: string }).id], null)
+  } catch {
+    failed()
+  }
+}
+
+/** [names]: of the files. A text has none. */
+async function swipe(ids: string[], names: { name: string }[] | null): Promise<void> {
+  const answer = await fetch('/swipe', { method: 'POST', body: JSON.stringify({ ids }) })
+  if (answer.status === 507) return failed('Your PC could not save it. Is its disk full?')
+  if (!answer.ok) throw new Error(String(answer.status))
+  const { paste: ready } = (await answer.json()) as { paste: boolean }
+  navigator.vibrate?.(25)
+  show('sent', 'It is on your PC', arrived(names, ready), { text: 'Paste more', press: paste }, { text: 'Done', press: next })
+  onTable((one) => one.open())
+}
+
+function arrived(names: { name: string }[] | null, ready: boolean): string {
+  if (!names) return 'Press Ctrl+V there to paste it.'
+  return `${describe(names)} ${names.length > 1 ? 'are' : 'is'} in Downloads.${ready ? ' Ctrl+V pastes it there too.' : ''}`
+}
+
+function about(items: Item[]): string {
+  const size = items.reduce((sum, one) => sum + one.size, 0)
+  return `${describe(items)}, ${items[0]?.text === undefined ? sizeText(size) : letters(size)}`
 }
 
 /** Lying on the phone's screen, waiting for a hand. */
@@ -339,7 +460,7 @@ async function lift(): Promise<void> {
     const answer = await fetch('/lift', { method: 'POST', body: JSON.stringify({ ids }) })
     if (answer.status === 404) {
       mine = null
-      show('idle', 'It has gone cold', 'Choose it once more.', choose)
+      show('idle', 'It has gone cold', 'Choose it once more.', choose, pasted)
       onTable((one) => one.open())
     } else if (!answer.ok) hold()
   } catch {

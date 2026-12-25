@@ -9,6 +9,8 @@ export interface Item {
   picture: boolean
   /** A small picture of it as a data: address, or nothing. */
   thumb: string
+  /** Something copied, and not a file: this is all of it. Empty where it is only announced. */
+  text?: string
 }
 
 export interface Load<T extends Item = Item> {

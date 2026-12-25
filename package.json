@@ -1,6 +1,6 @@
 {
   "name": "hanmos",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Grab a file with your hand and drop it on your phone. Close your fist at the webcam, touch your phone, and the file is there.",
   "main": "./out/main/index.js",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "dev": "electron-vite preview",
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "package": "npm run build && electron-builder --win",
+    "package": "npm run build && electron-builder --win --publish never",
     "test": "vitest run",
     "postinstall": "install-electron && node scripts/hand.mjs"
   },
