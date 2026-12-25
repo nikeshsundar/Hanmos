@@ -34,10 +34,12 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** A file as something to hold: a photo with a white edge, or a sheet of paper with its kind on it. */
-class Print(val picture: Bitmap?, name: String) {
-    val kind = splitName(name).second.drop(1).take(5).uppercase().ifEmpty { "FILE" }
-    val stem = splitName(name).first
+/** A file as something to hold: a photo with a white edge, or a sheet of paper with its kind on it, or the words themselves. */
+class Print(val picture: Bitmap?, name: String, /** Of something copied. Empty: it is there, and nobody's business. */ val text: String? = null) {
+    val kind = if (text != null) name.uppercase() else splitName(name).second.drop(1).take(5).uppercase().ifEmpty { "FILE" }
+    val stem = if (text != null) "" else splitName(name).first
+    /** How the text is broken into lines, and how large. Worked out when it is first drawn. */
+    var lines: Pair<Float, List<String>>? = null
     val ratio = if (picture != null) (picture.width.toFloat() / picture.height).coerceIn(0.4f, 2.5f) else 900f / 1180f
 }
 
@@ -686,6 +688,7 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
     private fun drawPrint(canvas: Canvas, print: Print) {
         fill.color = white
         canvas.drawRect(box, fill)
+        if (!print.text.isNullOrBlank()) return drawWords(canvas, print, box.width(), box.height())
         if (print.picture == null) return drawSheet(canvas, print, box.width(), box.height())
         val edge = min(box.width(), box.height()) * 0.04f
         box.inset(edge, edge)
@@ -715,6 +718,29 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
             rest = rest.substring(fits)
             y += words.textSize * 1.22f
         }
+    }
+
+    /** A few words are large, and a long text is small and runs off the end. The same sheet as on the PC. */
+    private fun drawWords(canvas: Canvas, print: Print, w: Float, h: Float) {
+        val left = -w / 2 + w * 0.087f
+        words.textAlign = Paint.Align.LEFT
+        words.color = if (print.kind == "LINK") table else NAME
+        val (size, lines) = print.lines ?: broken(print.text!!.trim(), h / w).also { print.lines = it }
+        words.typeface = if (size > BOLD) bold else medium
+        words.textSize = w * size
+        lines.forEachIndexed { i, line -> canvas.drawText(line, left, -h / 2 + h * 0.066f + w * size * (0.78f + i * 1.2f), words) }
+    }
+
+    /** Once, for a sheet 1000 wide. Done again in every frame, the lines would dance while it grows. */
+    private fun broken(text: String, ratio: Float): Pair<Float, List<String>> {
+        for (size in WORDS) {
+            words.typeface = if (size > BOLD) bold else medium
+            words.textSize = 1000 * size
+            val most = (ratio * 0.868f / (size * 1.2f)).toInt()
+            val lines = linesOf(text, 827f, most + 1) { words.measureText(it) }
+            if (lines.size <= most || size == WORDS.last()) return size to lines.take(most)
+        }
+        return WORDS.last() to emptyList()
     }
 
     /** Three arrows, the way it goes. A light runs up them. */
@@ -1048,6 +1074,9 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
         const val SHADOW_IN = 104
         const val SHADOW = 0xFF070D33.toInt()
         const val NAME = 0xFF101A4D.toInt()
+        /** Sizes for a text, in widths of the sheet. */
+        val WORDS = floatArrayOf(0.147f, 0.116f, 0.091f, 0.071f, 0.058f, 0.049f)
+        const val BOLD = 0.08f
         val CORNERS = listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1)
     }
 }

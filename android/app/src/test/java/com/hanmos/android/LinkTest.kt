@@ -11,6 +11,7 @@ import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,6 +61,17 @@ class LinkTest {
         assertEquals(300_000L, last)
         assertTrue(got.contentEquals(bytes))
         assertEquals("PUT /send?name=%E0%AE%AA%E0%AF%8A%E0%AE%99%E0%AF%8D%E0%AE%95%E0%AE%B2%E0%AF%8D%20%26%201%2B1.jpg hanmos=$key", heard.single())
+    }
+
+    @Test fun `sends a text as one, and hears whether it can be pasted`() {
+        answer = 200 to """{"id":"one"}"""
+        assertEquals("one", link().send("Link", "https://example.com".byteInputStream(), text = true) {})
+        assertEquals("https://example.com", got.decodeToString())
+        // The PC from before looks at the name.
+        assertEquals("PUT /send?name=Link.txt&text hanmos=$key", heard.single())
+        assertFalse(link().swipe(listOf("one")))
+        answer = 200 to """{"paste":true}"""
+        assertTrue(link().swipe(listOf("one")))
     }
 
     @Test fun `tells a no from a silence`() {

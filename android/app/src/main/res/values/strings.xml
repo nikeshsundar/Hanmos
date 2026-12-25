@@ -13,9 +13,13 @@
     <string name="joining_title">Finding your PC</string>
 
     <string name="ready_title">Send something to your PC</string>
-    <string name="ready_lead">Choose it here, or share it to Hanmos from any app.</string>
+    <string name="ready_lead">Choose it, or share it here from any app. Or just copy it and open Hanmos.</string>
     <string name="photos_button">Photos</string>
     <string name="files_button">Files</string>
+    <string name="paste_button">Paste</string>
+    <string name="copied_text">The text you copied</string>
+    <string name="copied_link">The link you copied</string>
+    <string name="nothing_copied">There is nothing to paste. Copy something first.</string>
     <string name="pc_button">Connected to %1$s. Connect to another PC.</string>
 
     <string name="lying_title">Swipe up to send</string>
@@ -29,6 +33,8 @@
     <string name="sent_title">It is on your PC</string>
     <string name="sent_lead">%1$s is in Downloads.</string>
     <string name="sent_many_lead">%1$s are in Downloads.</string>
+    <string name="sent_paste">Press Ctrl+V there to paste it.</string>
+    <string name="sent_paste_too">%1$s Ctrl+V pastes it there too.</string>
     <string name="another_button">Send another</string>
     <string name="done_button">Done</string>
 
@@ -38,7 +44,7 @@
     <string name="unreadable_lead">This phone would not open %1$s. Choose it once more.</string>
 
     <string name="heavy">%1$s is too big to carry. %2$s is the most.</string>
-    <string name="not_a_file">Only photos and files can be sent, not text or links.</string>
+    <string name="not_a_file">There was nothing in it that can be sent.</string>
     <string name="first_of">The first %1$d of %2$d: %3$s</string>
     <string name="and_more">%1$s and %2$d more</string>
     <string name="no_app">This phone has no app to choose files with</string>

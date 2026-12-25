@@ -68,8 +68,9 @@ class Link(private val pc: Pc, private val open: (URL) -> HttpURLConnection) {
     fun hello(): Pc = pc.copy(name = ask("GET", "/hello").optString("pc"))
 
     /** Sends one file up, where it waits. Answers what the PC calls it. */
-    fun send(name: String, from: InputStream, moved: (Long) -> Unit): String {
-        val path = "/send?name=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    fun send(name: String, from: InputStream, text: Boolean = false, moved: (Long) -> Unit): String {
+        // A Hanmos from before 0.2 looks at the name only, and saves the text as a file.
+        val path = "/send?name=" + URLEncoder.encode(if (text) "$name.txt" else name, "UTF-8").replace("+", "%20") + if (text) "&text" else ""
         try {
             return ask("PUT", path) { line ->
                 // In pieces, not so many bytes: what a gallery says about the size of a photo is not always true.
@@ -95,11 +96,10 @@ class Link(private val pc: Pc, private val open: (URL) -> HttpURLConnection) {
         }
     }
 
-    /** Off the screen and into Downloads. It has all arrived when this comes back. */
-    fun swipe(ids: List<String>) {
+    /** Off the screen and onto the PC. It has all arrived when this comes back. Answers whether Ctrl+V pastes it there. */
+    fun swipe(ids: List<String>): Boolean =
         // The PC copies them first, and a virus scanner may want to read along.
-        ask("POST", "/swipe", 300_000) { write(it, JSONObject().put("ids", JSONArray(ids))) }
-    }
+        ask("POST", "/swipe", 300_000) { write(it, JSONObject().put("ids", JSONArray(ids))) }.optBoolean("paste")
 
     private fun write(line: HttpURLConnection, what: JSONObject) {
         val bytes = what.toString().toByteArray()

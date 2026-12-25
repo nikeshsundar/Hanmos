@@ -8,16 +8,24 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Size
 import android.webkit.MimeTypeMap
+import java.io.InputStream
 import kotlin.math.max
 
-/** One photo or file on its way. */
-class Chosen(val uri: Uri, val name: String, /** -1 if nobody knows. */ val size: Long, private val kind: String) {
+/** One photo or file on its way, or a text that was copied. */
+class Chosen private constructor(private val uri: Uri?, val name: String, /** -1 if nobody knows. */ val size: Long, private val kind: String, private val text: String? = null) {
+    /** Goes onto the PC's clipboard and nowhere else. */
+    val isText get() = text != null && text.length <= LONGEST_TEXT
+
+    /** Null if the app it came from has changed its mind. */
+    fun open(from: ContentResolver): InputStream? = text?.byteInputStream() ?: try { from.openInputStream(uri!!) } catch (_: Exception) { null }
+
     /** What the PC calls it, once it is there. It need not go up a second time. */
     @Volatile var id: String? = null
 
     /** A small version to show. Null for what is not a picture, or cannot be read as one. */
     fun picture(from: ContentResolver): Bitmap? = try {
         when {
+            uri == null -> null
             kind.startsWith("image/") -> ImageDecoder.decodeBitmap(ImageDecoder.createSource(from, uri)) { decoder, about, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetSampleSize(max(1, max(about.size.width, about.size.height) / 1000))
@@ -30,6 +38,11 @@ class Chosen(val uri: Uri, val name: String, /** -1 if nobody knows. */ val size
     }
 
     companion object {
+        fun from(text: String): Chosen {
+            val name = if (text.length > LONGEST_TEXT) "Copied text.txt" else if (isLink(text)) "Link" else "Text"
+            return Chosen(null, name, text.toByteArray().size.toLong(), "text/plain", text)
+        }
+
         /** Null for anything that is not another app's to give: a path could lead into this app's own files. */
         fun from(uri: Uri, resolver: ContentResolver): Chosen? {
             if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null

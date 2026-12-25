@@ -66,3 +66,27 @@ class SwipeTest {
         assertFalse(isSwipeUp(300f, -80f, -900f, room))
     }
 }
+
+class CopiedTest {
+    @Test fun `a link is a web address and nothing else`() {
+        assertTrue(isLink(" https://example.com/a?b=c \n"))
+        for (text in listOf("see https://example.com", "example.com", "file:///sdcard/a", "https://a.com https://b.com", "")) assertFalse(text, isLink(text))
+    }
+
+    @Test fun `is news once, and only for a while`() {
+        assertTrue(isNews(then = 1_000_000, last = 0, now = 1_060_000))
+        assertFalse(isNews(then = 1_000_000, last = 1_000_000, now = 1_060_000))
+        assertFalse(isNews(then = 1_000_000, last = 0, now = 1_000_001 + FRESH_MS))
+        // Some phones do not say when.
+        assertFalse(isNews(then = 0, last = 0, now = 1_000))
+    }
+
+    @Test fun `is broken into lines between words, and inside of what is too long`() {
+        fun lines(text: String, most: Int = 99) = linesOf(text, 10f, most) { it.codePointCount(0, it.length).toFloat() }
+        assertEquals(listOf("one two", "three four"), lines("one two three four"))
+        assertEquals(listOf("a", "", "b"), lines("a\n\nb"))
+        assertEquals(listOf("see", "https://ex", "ample.com"), lines("see https://example.com"))
+        assertEquals(listOf("👋".repeat(10), "👋"), lines("👋".repeat(11)))
+        assertTrue(lines("word ".repeat(5000), most = 12).size < 20)
+    }
+}

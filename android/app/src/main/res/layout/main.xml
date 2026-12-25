@@ -106,6 +106,10 @@
             <Button
                 android:id="@+id/second"
                 style="@style/Press.Quiet" />
+
+            <Button
+                android:id="@+id/third"
+                style="@style/Press.Quiet" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
