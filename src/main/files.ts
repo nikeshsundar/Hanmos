@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { desktopCapturer, nativeImage, screen } from 'electron'
+import { clipboard, desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
 import { numbered, pictureType } from '../shared/names'
+import { LONGEST_TEXT, plain, textName } from '../shared/words'
 import type { Held } from './link'
 
 const THUMB = { width: 360, height: 360 }
@@ -47,11 +48,34 @@ export async function holdScreen(folder: string): Promise<Held | null> {
   const thumbnailSize = { width: Math.round(size.width * scaleFactor), height: Math.round(size.height * scaleFactor) }
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize })
   const picture = (sources.find((one) => one.display_id === String(id)) ?? sources[0])?.thumbnail
-  if (!picture || picture.isEmpty()) return null
+  return picture && !picture.isEmpty() ? holdPicture(folder, picture, 'Screen') : null
+}
+
+/** What was copied last: a text or a picture. Null if it is something else. */
+export async function holdCopied(folder: string): Promise<Held | null> {
+  const text = plain(await clipboard.readText())
+  if (!text.trim()) {
+    if (!(await clipboard.has('image/png'))) return null
+    for (const one of await clipboard.read()) {
+      if (!one.types.includes('image/png')) continue
+      const blob = (await one.getType('image/png')) as Blob
+      const picture = nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()))
+      if (!picture.isEmpty()) return holdPicture(folder, picture, 'Copied')
+    }
+    return null
+  }
+  const id = randomUUID()
+  if (text.length <= LONGEST_TEXT) return { id, name: textName(text), size: text.length, picture: false, thumb: '', text, path: '' }
+  const path = join(folder, `${id}.txt`)
+  await writeFile(path, text)
+  return { id, name: 'Copied text.txt', size: Buffer.byteLength(text), picture: false, thumb: '', path }
+}
+
+async function holdPicture(folder: string, picture: NativeImage, what: string): Promise<Held> {
   const two = (n: number): string => String(n).padStart(2, '0')
   const now = new Date()
   const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
-  const name = `Screen ${day} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}.png`
+  const name = `${what} ${day} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}.png`
   const path = join(folder, `${randomUUID()}.png`)
   const bytes = picture.toPNG()
   await writeFile(path, bytes)

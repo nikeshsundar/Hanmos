@@ -1,11 +1,16 @@
-# Says which files are selected in the window in front.
+# Says which files are selected in the window in front, and puts files where
+# Ctrl+V finds them.
 #
 # Hanmos starts this when it starts itself and keeps it running. Each line it
-# reads is a request: an id, then a window handle, or 0 for the one in front.
-# Each line it writes is the answer: the id, a tab, and a JSON array of paths,
-# or null if File Explorer would not say.
+# reads is a request, and each line it writes the answer: the id, a tab, and JSON.
 #
-# Read-only. It asks File Explorer and the desktop, and nothing else.
+#   1 0                    the paths selected in the window in front, or null if
+#                          File Explorer would not say. Or in the window with this handle.
+#   2 copies               how often the clipboard has changed, and whether what is
+#                          there asked to be kept out of lists of copied things.
+#   3 paste <base64>       a JSON array of paths to put on the clipboard. True if it did.
+#
+# It never reads what is on the clipboard, and changes nothing else.
 
 # Hanmos itself. Its own windows are looked past.
 param([uint32]$Skip = 0)
@@ -28,6 +33,16 @@ public static class HanmosWindows
         [PreserveSig] int GetWindow(out IntPtr window);
     }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+
+    // Password managers and private windows leave one of these beside what they copy.
+    public static bool IsSecret() {
+        return IsClipboardFormatAvailable(RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing"))
+            || IsClipboardFormatAvailable(RegisterClipboardFormat("CanIncludeInClipboardHistory"));
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
 
@@ -117,10 +132,52 @@ function Get-Picked([IntPtr]$window) {
   foreach ($item in $view.Document.SelectedItems()) { if ($item.IsFileSystem) { $item.Path } }
 }
 
+# As files for a folder or a mail, and if it is one picture, as a picture for a letter or a chat.
+function Set-Paste([string[]]$paths) {
+  $files = New-Object System.Collections.Specialized.StringCollection
+  $files.AddRange($paths)
+  $data = New-Object System.Windows.Forms.DataObject
+  $data.SetFileDropList($files)
+  $picture = $null
+  if ($paths.Count -eq 1 -and $paths[0] -match '\.(jpe?g|png|gif)$') {
+    try {
+      $picture = [System.Drawing.Image]::FromFile($paths[0])
+      # Phones save it as the camera lay and write down which way is up.
+      if ($picture.PropertyIdList -contains 0x112) {
+        $turn = @{ 2 = 'RotateNoneFlipX'; 3 = 'Rotate180FlipNone'; 4 = 'Rotate180FlipX'; 5 = 'Rotate90FlipX'; 6 = 'Rotate90FlipNone'; 7 = 'Rotate270FlipX'; 8 = 'Rotate270FlipNone' }[[int]$picture.GetPropertyItem(0x112).Value[0]]
+        if ($turn) { $picture.RotateFlip($turn) }
+      }
+      $data.SetImage($picture)
+    } catch {
+      # Not one this can read, or too big. It can still be pasted as a file.
+      [Console]::Error.WriteLine("$_")
+    }
+  }
+  try {
+    # It stays when Hanmos closes. Another program may be looking at the clipboard just now.
+    [System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 100)
+  } finally {
+    if ($null -ne $picture) { $picture.Dispose() }
+  }
+}
+
+function Get-Answer([string]$what, [string]$with) {
+  switch ($what) {
+    'copies' { return ConvertTo-Json -Compress -InputObject @([HanmosWindows]::GetClipboardSequenceNumber(), [HanmosWindows]::IsSecret()) }
+    'paste' {
+      Set-Paste @([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($with)) | ConvertFrom-Json | ForEach-Object { $_ })
+      return 'true'
+    }
+  }
+  return ConvertTo-Json -Compress -InputObject @(Get-Picked ([IntPtr][long]$what))
+}
+
 [Console]::Out.WriteLine('ready')
+# After saying so: these take a moment, and are not needed to pick something up.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 while ($null -ne ($line = [Console]::In.ReadLine())) {
-  $id, $window = $line.Trim() -split ' '
+  $id, $what, $with = $line.Trim() -split ' '
   if (-not $id) { continue }
-  try { $answer = ConvertTo-Json -Compress -InputObject @(Get-Picked ([IntPtr][long]$window)) } catch { $answer = 'null'; [Console]::Error.WriteLine("$_ $($_.ScriptStackTrace)") }
+  try { $answer = Get-Answer $what $with } catch { $answer = 'null'; [Console]::Error.WriteLine("$_ $($_.ScriptStackTrace)") }
   [Console]::Out.WriteLine("$id`t$answer")
 }

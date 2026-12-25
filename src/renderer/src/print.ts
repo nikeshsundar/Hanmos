@@ -1,6 +1,7 @@
 import { CanvasTexture, Color, DoubleSide, Mesh, MeshLambertMaterial, PlaneGeometry, SRGBColorSpace, type BufferAttribute } from 'three'
 import type { Item } from '../../shared/carry'
 import { splitName } from '../../shared/names'
+import { linkIn } from '../../shared/words'
 import { ease, mix } from './stage'
 
 /** Where a print is: its middle, its size, how it is turned and how high it is held. */
@@ -18,8 +19,8 @@ export interface Place {
 const [ACROSS, DOWN] = [30, 22]
 const FONT = "'Familjen Grotesk Variable', 'Segoe UI', system-ui, sans-serif"
 
-/** The file as something to hold: a photo with a white edge, or a sheet of paper. */
-export function printOf(item: Pick<Item, 'name' | 'picture'>, image: CanvasImageSource | null, ratio: number): HTMLCanvasElement {
+/** The file as something to hold: a photo with a white edge, or a sheet of paper with its kind or its words on it. */
+export function printOf(item: Pick<Item, 'name' | 'picture' | 'text'>, image: CanvasImageSource | null, ratio: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   const ink = canvas.getContext('2d')!
   if (item.picture && image) {
@@ -37,13 +38,18 @@ export function printOf(item: Pick<Item, 'name' | 'picture'>, image: CanvasImage
   canvas.height = 1180
   ink.fillStyle = '#ffffff'
   ink.fillRect(0, 0, 900, 1180)
+  if (item.text) {
+    write(ink, item.text.trim())
+    return canvas
+  }
   // What kind of file it is, as large as it will go.
-  const kind = splitName(item.name).ending.slice(1, 6).toUpperCase() || 'FILE'
+  const kind = item.text === undefined ? splitName(item.name).ending.slice(1, 6).toUpperCase() || 'FILE' : item.name.toUpperCase()
   ink.fillStyle = '#2443d6'
   ink.font = `700 100px ${FONT}`
   const size = Math.min((100 * 740) / ink.measureText(kind).width, 380)
   ink.font = `700 ${size}px ${FONT}`
   ink.fillText(kind, 76, 90 + size * 0.74)
+  if (item.text !== undefined) return canvas
   ink.fillStyle = '#101a4d'
   ink.font = `500 62px ${FONT}`
   let [line, y] = ['', 230 + size * 0.74]
@@ -57,6 +63,49 @@ export function printOf(item: Pick<Item, 'name' | 'picture'>, image: CanvasImage
   }
   if (y <= 1080) ink.fillText(line, 78, y)
   return canvas
+}
+
+/** A few words are large, and a long text is small and runs off the end. */
+function write(ink: CanvasRenderingContext2D, text: string): void {
+  const [left, top, width, height] = [78, 78, 744, 1024]
+  ink.fillStyle = linkIn(text) ? '#2443d6' : '#101a4d'
+  for (const size of [132, 104, 82, 64, 52, 44]) {
+    ink.font = `${size > 70 ? 700 : 500} ${size}px ${FONT}`
+    const step = size * 1.2
+    const most = Math.floor(height / step)
+    const lines = linesOf(ink, text, width, most + 1)
+    if (lines.length > most && size > 44) continue
+    lines.slice(0, most).forEach((line, i) => ink.fillText(line, left, top + size * 0.78 + i * step))
+    return
+  }
+}
+
+function linesOf(ink: CanvasRenderingContext2D, text: string, width: number, most: number): string[] {
+  const lines: string[] = []
+  const fits = (one: string): boolean => ink.measureText(one).width <= width
+  for (const part of text.split('\n')) {
+    let line = ''
+    for (const word of part.match(/\s*\S+/g) ?? []) {
+      if (fits(line + word)) {
+        line += word
+        continue
+      }
+      if (line) lines.push(line)
+      line = ''
+      // A web address has no spaces to break it at.
+      for (const letter of word.trimStart()) {
+        if (!fits(line + letter)) {
+          lines.push(line)
+          line = ''
+        }
+        line += letter
+      }
+      if (lines.length >= most) return lines
+    }
+    lines.push(line)
+    if (lines.length >= most) return lines
+  }
+  return lines
 }
 
 /** A piece of paper that can be flat, held, or on its way between the two. */

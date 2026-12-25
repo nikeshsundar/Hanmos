@@ -7,8 +7,9 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { LARGEST, type Item } from '../shared/carry'
 import { pictureType, safeName, splitName } from '../shared/names'
+import { LONGEST_TEXT, plain, textName } from '../shared/words'
 
-/** A file together with where it is. The place never leaves this PC. */
+/** A file together with where it is. The place never leaves this PC. A text has none. */
 export interface Held extends Item {
   path: string
 }
@@ -30,8 +31,8 @@ export interface LinkOptions {
   lifted(items: Held[]): boolean
   /** The phone changed its mind. */
   letGo(): void
-  /** Swiped off the phone's screen: no hand comes into it. False if they could not all be saved. */
-  swiped(items: Held[]): Promise<boolean>
+  /** Swiped off the phone's screen: no hand comes into it. Null if they could not all be saved. */
+  swiped(items: Held[]): Promise<{ paste: boolean } | null>
   /** What the phone may call this PC. */
   name(): string
   /** The Android app has scanned the code. It does not listen, so nothing else would say so. */
@@ -84,6 +85,8 @@ export class Link {
   private landed = new Map<string, number>()
   /** The swipe that is being saved now. */
   private saving: Promise<unknown> = Promise.resolve()
+  /** Whether the last one swiped can be pasted on this PC. */
+  private pasted = false
   private beat: NodeJS.Timeout | null = null
   port = 0
 
@@ -166,7 +169,7 @@ export class Link {
     for (const [id, { item, until }] of this.sent) {
       if (until >= now) continue
       this.sent.delete(id)
-      rm(item.path, { force: true }).catch((error: unknown) => console.error('Link:', error))
+      if (item.path) rm(item.path, { force: true }).catch((error: unknown) => console.error('Link:', error))
     }
   }
 
@@ -205,7 +208,10 @@ export class Link {
       for (const item of items) this.given.set(item.id, { item, until })
       return this.json(answer, 200, { items: items.map(({ path: _path, ...item }) => item) })
     }
-    if (what === 'PUT /send') return this.receive(request, answer, url.searchParams.get('name') ?? '')
+    if (what === 'PUT /send') {
+      if (url.searchParams.has('text')) return this.read(request, answer)
+      return this.receive(request, answer, url.searchParams.get('name') ?? '')
+    }
     if (what === 'POST /lift') return this.lift(request, answer)
     if (what === 'POST /swipe') return this.swipe(request, answer)
     if (what === 'GET /hello') return this.json(answer, 200, { pc: this.options.name() })
@@ -278,7 +284,7 @@ export class Link {
   private async hand(answer: ServerResponse, id: string, toLookAt: boolean): Promise<void> {
     const item = this.given.get(id)?.item
     const type = item && pictureType(item.name)
-    if (!item || (toLookAt && !type)) return this.say(answer, 404, 'That one is gone')
+    if (!item?.path || (toLookAt && !type)) return this.say(answer, 404, 'That one is gone')
     let size: number
     try {
       size = (await stat(item.path)).size
@@ -321,6 +327,19 @@ export class Link {
     this.json(answer, 200, { id })
   }
 
+  /** Something copied on the phone. It never touches the disk. */
+  private async read(request: IncomingMessage, answer: ServerResponse): Promise<void> {
+    let text = ''
+    // Read to the end even if it is too long. Hanging up halfway would look like bad Wi-Fi.
+    for await (const chunk of request.setEncoding('utf8')) if (text.length <= LONGEST_TEXT) text += chunk as string
+    if (text.length > LONGEST_TEXT) return this.say(answer, 413, 'Too long')
+    text = plain(text)
+    if (!text.trim()) return this.say(answer, 400, 'Nothing in it')
+    const id = randomUUID()
+    this.sent.set(id, { item: { id, name: textName(text), size: text.length, picture: false, thumb: '', text, path: '' }, until: Date.now() + SENT_MS })
+    this.json(answer, 200, { id })
+  }
+
   private async ids(request: IncomingMessage): Promise<unknown[]> {
     const { ids } = await this.body(request)
     return Array.isArray(ids) ? ids.slice(0, MOST_ITEMS) : []
@@ -349,8 +368,11 @@ export class Link {
     // Part of it gone cold is all of it gone cold, or the phone would say that everything arrived.
     if (wanted.length === 0 || !wanted.every((id) => this.sent.has(id) || this.landed.has(id))) return this.json(answer, 404, {})
     const items = wanted.flatMap((id) => this.sent.get(id)?.item ?? [])
-    if (items.length > 0 && !(await this.options.swiped(items))) return this.json(answer, 507, {})
-    this.json(answer, 200, {})
+    // Nothing left to do: it asks because it missed the answer.
+    const done = items.length > 0 ? await this.options.swiped(items) : { paste: this.pasted }
+    if (!done) return this.json(answer, 507, {})
+    this.pasted = done.paste
+    this.json(answer, 200, done)
   }
 
   /** Landed on the PC, so there is nothing left here to pick up again. */

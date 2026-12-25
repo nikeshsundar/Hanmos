@@ -5,7 +5,7 @@ import { lanAddress } from '../src/main/address'
 import { Picked } from '../src/main/picked'
 
 /** What Windows says about itself, made up here so the tests run anywhere. */
-const pc = vi.hoisted(() => ({ networks: {} as Record<string, string>, wayOut: '', selected: '' }))
+const pc = vi.hoisted(() => ({ networks: {} as Record<string, string>, wayOut: '', selected: '', asked: [] as string[] }))
 
 vi.mock('node:os', () => ({
   networkInterfaces: () => Object.fromEntries(Object.entries(pc.networks).map(([name, address]) => [name, [{ family: 'IPv4', internal: false, address }]]))
@@ -17,7 +17,11 @@ vi.mock('node:child_process', () => ({
   spawn: () => {
     const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()]
     stdout.write('ready\n')
-    stdin.on('data', (line: Buffer) => stdout.write(`${line.toString().split(' ')[0]}\t${pc.selected}\n`))
+    stdin.on('data', (line: Buffer) => {
+      const [id, ...what] = line.toString().trim().split(' ')
+      pc.asked = what
+      stdout.write(`${id}\t${pc.selected}\n`)
+    })
     return Object.assign(new EventEmitter(), { stdin, stdout, stderr, kill: () => {} })
   }
 }))
@@ -55,5 +59,26 @@ describe('what is selected', () => {
   it('is not "nothing" when File Explorer would not say', async () => {
     pc.selected = 'null'
     expect(await ask()).toBeNull()
+  })
+})
+
+describe('the clipboard', () => {
+  it('is only asked how often it has changed', async () => {
+    const picked = new Picked('picked.ps1')
+    expect(await picked.copies()).toBeNull()
+    picked.start()
+    pc.selected = '[42,true]'
+    expect(await picked.copies()).toEqual({ count: 42, secret: true })
+    pc.selected = 'null'
+    expect(await picked.copies()).toBeNull()
+  })
+  it('gets paths in letters that every PC reads the same', async () => {
+    pc.selected = 'true'
+    expect(await new Picked('picked.ps1').paste(['C:\\Grüße 日本.jpg'])).toBe(true)
+    expect(pc.asked[0]).toBe('paste')
+    expect(pc.asked[1]).toMatch(/^[\w+/=]+$/)
+    expect(JSON.parse(Buffer.from(pc.asked[1]!, 'base64').toString())).toEqual(['C:\\Grüße 日本.jpg'])
+    pc.selected = 'null'
+    expect(await new Picked('picked.ps1').paste(['C:\\a.jpg'])).toBe(false)
   })
 })

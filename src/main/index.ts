@@ -3,14 +3,15 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { hostname } from 'node:os'
 import { join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, Menu, Notification, Tray, app, globalShortcut, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron'
+import { BrowserWindow, ClipboardItem, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron'
 import type { Code, Ending, Looks, PhoneState, Scene } from '../shared/bridge'
 import { Carrying, type Load } from '../shared/carry'
-import { describe } from '../shared/names'
+import { describe, pictureType } from '../shared/names'
 import { APP_POLICY } from '../shared/policy'
 import { settingsFrom, type Settings } from '../shared/settings'
+import { Copied, forWindows, linkIn } from '../shared/words'
 import { addresses, lanAddress } from './address'
-import { holdFiles, holdScreen, putDown, thumbOf } from './files'
+import { holdCopied, holdFiles, holdScreen, putDown, thumbOf } from './files'
 import { Link, type Held } from './link'
 import { Picked } from './picked'
 
@@ -29,6 +30,9 @@ let tray: Tray | null = null
 let link: Link
 let picked: Picked
 const hand = new Carrying<Held>()
+const copied = new Copied()
+/** What was picked up from the clipboard, and whether it asked to be kept out of sight, like a password does. */
+let copy = { id: '', secret: false }
 /** The hotkey was pressed and the camera is waiting for a hand. */
 let called = false
 let calledTimer: NodeJS.Timeout | undefined
@@ -36,6 +40,8 @@ let hideTimer: NodeJS.Timeout | undefined
 /** Finding out what a hand has closed on, or still saving what it let go of. */
 let busy = false
 let landed: string | null = null
+/** The last thing from a phone is on the clipboard. */
+let paste = false
 let looks: Looks | null = null
 let from: Scene['from'] = null
 let whole = false
@@ -81,18 +87,19 @@ const newKey = (): string => randomBytes(18).toString('base64url')
 
 // ---- What everybody should be showing -----------------------------------------
 
-const forShow = (one: Load<Held> | null): Load | null =>
-  one && { from: one.from, items: one.items.map(({ path: _path, ...item }) => item) }
+/** What it says is for this PC's own screen. A phone is told that there is a text, and gets it with a touch. */
+const forShow = (one: Load<Held> | null, words = false): Load | null =>
+  one && { from: one.from, items: one.items.map(({ path: _path, ...item }) => (item.text === undefined ? item : { ...item, text: words && !(copy.secret && copy.id === item.id) ? item.text.slice(0, 1500) : '' })) }
 
 function watching(): boolean {
   return called || hand.now()?.from === 'phone' || (settings.always && link.phones() > 0)
 }
 
 function scene(): Scene {
-  return { watching: watching(), called, load: forShow(hand.now()), phones: link.phones(), from, whole }
+  return { watching: watching(), called, load: forShow(hand.now(), true), phones: link.phones(), from, whole }
 }
 
-const phoneState = (): PhoneState => ({ pc: hostname(), load: forShow(hand.now()), landed, looks })
+const phoneState = (): PhoneState => ({ pc: hostname(), load: forShow(hand.now()), landed, paste, looks })
 
 function tellLayer(channel: 'scene' | 'ending' | 'say', value: Scene | Ending | string): void {
   if (layer && !layer.isDestroyed()) layer.webContents.send(channel, value)
@@ -169,7 +176,9 @@ async function take(): Promise<void> {
     const paths = await picked.ask()
     if (!paths) return say('Windows did not say what is selected. Try again.')
     let items: Held[]
-    if (paths.length > 0) {
+    const text = paths.length === 0 ? await justCopied() : null
+    if (text) items = [text]
+    else if (paths.length > 0) {
       items = await holdFiles(paths.slice(0, MOST_FILES))
       if (items.length === 0) return say('Folders cannot be carried yet. Select the files inside.')
       if (paths.length > MOST_FILES) say(`A hand holds ${MOST_FILES} files. Took the first ${MOST_FILES}.`)
@@ -190,7 +199,7 @@ async function take(): Promise<void> {
     }
     // Esc, or a phone, got there first.
     if (!watching() || !hand.lift('pc', items, Date.now())) return
-    whole = paths.length === 0
+    whole = paths.length === 0 && !text
     landed = null
     update()
     if (link.phones() === 0) openCode()
@@ -202,6 +211,15 @@ async function take(): Promise<void> {
   }
 }
 
+/** Null, if that was too long ago or is nothing a hand can hold. */
+async function justCopied(): Promise<Held | null> {
+  const now = await picked.copies()
+  if (now) copied.saw(now.count, Date.now())
+  const one = copied.isFresh(Date.now()) ? await holdCopied(inbox) : null
+  if (one) copy = { id: one.id, secret: now?.secret ?? false }
+  return one
+}
+
 function end(ending: Ending): void {
   tellLayer('ending', ending)
   call(false)
@@ -209,38 +227,66 @@ function end(ending: Ending): void {
 
 function putBack(): void {
   const was = hand.letGo()
-  if (was) end({ how: 'back', items: forShow(was)!.items })
+  if (was) end({ how: 'back', items: forShow(was, true)!.items })
 }
 
-/** Moves them to Downloads and says so. Throws if that does not work for one of them. */
-async function keep(items: Held[]): Promise<void> {
+/**
+ * Files go to Downloads and a text only onto the clipboard, and all of it can be
+ * pasted right away. Answers whether it can. Throws if one could not be saved.
+ */
+async function keep(items: Held[]): Promise<boolean> {
   const folder = app.getPath('downloads')
-  let first = ''
+  const paths: string[] = []
+  const texts = items.flatMap(({ text }) => text ?? [])
   for (const item of items) {
-    const path = await putDown(item, folder)
-    first ||= path
+    if (item.text === undefined) paths.push(await putDown(item, folder))
     // One at a time: if the next one fails, the phone can still send the rest.
     link.forget([item])
   }
-  const note = new Notification({ title: 'Saved in Downloads', body: describe(items), silent: true })
-  note.on('click', () => shell.showItemInFolder(first))
+  const ready = await copyHere(texts, paths)
+  const open = texts.length === 1 ? linkIn(texts[0]!) : null
+  const words = ready ? 'Ctrl+V pastes it.' : ''
+  const note =
+    paths.length > 0
+      ? new Notification({ title: 'Saved in Downloads', body: `${describe(items)}${ready ? `\n${words}` : ''}`, silent: true })
+      : new Notification({ title: open ? 'A link from your phone' : 'A text from your phone', body: open ? `Click to open ${new URL(open).host}. ${words}` : words, silent: true })
+  note.on('click', () => {
+    if (paths[0]) shell.showItemInFolder(paths[0])
+    else if (open) void shell.openExternal(open)
+  })
   note.show()
+  return ready
+}
+
+/** What came from a phone, where Ctrl+V finds it. */
+async function copyHere(texts: string[], paths: string[]): Promise<boolean> {
+  let ready = true
+  if (paths.length === 0) await clipboard.writeText(forWindows(texts.join('\n')))
+  else if (!(await picked.paste(paths))) {
+    // Without the helper a picture still works. Files need Windows itself.
+    const picture = paths.length === 1 && pictureType(paths[0]!) ? nativeImage.createFromPath(paths[0]!) : null
+    ready = picture !== null && !picture.isEmpty()
+    if (ready) await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(picture!.toPNG())], { type: 'image/png' }) })])
+  }
+  // It came from a phone. The next hand that closes is not reaching for this one.
+  copied.done((await picked.copies())?.count ?? null)
+  return ready
 }
 
 /** From the Android app. The swipe was the yes, so there is no hand to wait for and no camera. */
-async function swiped(items: Held[]): Promise<boolean> {
+async function swiped(items: Held[]): Promise<{ paste: boolean } | null> {
   try {
     // While they are still where they were sent to.
     await Promise.all(items.slice(0, 3).map(async (item) => (item.thumb ||= await thumbOf(item.path))))
-    await keep(items)
+    const ready = await keep(items)
     showLayer()
-    tellLayer('ending', { how: 'swiped', items: forShow({ from: 'phone', items })!.items })
+    tellLayer('ending', { how: 'swiped', items: forShow({ from: 'phone', items }, true)!.items, paste: ready })
     if (!watching() && !hand.now()) hideSoon()
-    return true
+    return { paste: ready }
   } catch (error) {
     console.error('Could not save', error)
     say('Could not save that in Downloads')
-    return false
+    return null
   }
 }
 
@@ -250,9 +296,9 @@ async function landHere(): Promise<void> {
   // A long video takes a while. Closing the hand again must not pick up something else.
   busy = true
   try {
-    await keep(items)
+    paste = await keep(items)
     landed = items[0]!.id
-    end({ how: 'pc', items: forShow({ from: 'phone', items })!.items })
+    end({ how: 'pc', items: forShow({ from: 'phone', items }, true)!.items, paste })
   } catch (error) {
     console.error('Could not save', error)
     call(false)
@@ -475,7 +521,10 @@ if (!app.requestSingleInstanceLock()) {
       state: phoneState,
       caught: () => {
         const items = hand.land('phone')
-        if (items) end({ how: 'phone', items: forShow({ from: 'pc', items })!.items })
+        if (items) {
+          if (items[0]!.id === copy.id) copied.done()
+          end({ how: 'phone', items: forShow({ from: 'pc', items }, true)!.items })
+        }
         return items
       },
       lifted: (items) => {
@@ -515,6 +564,8 @@ if (!app.requestSingleInstanceLock()) {
     drawTray()
     openLayer()
     picked.start()
+    // When something was copied is only known from asking again and again how often that has happened.
+    setInterval(() => void picked.copies().then((now) => now && copied.saw(now.count, Date.now())), 1000)
     if (firstTime) openCode()
     setInterval(() => {
       if (hand.tired(Date.now())) putBack()

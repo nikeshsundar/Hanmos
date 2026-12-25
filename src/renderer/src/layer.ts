@@ -290,7 +290,7 @@ hanmos.onScene((next) => {
   wake()
 })
 
-hanmos.onEnding(({ how, items }) => {
+hanmos.onEnding(({ how, items, paste }) => {
   if (how === 'swiped') flyIn(items)
   else if (held && hand) {
     if (last) clear(last)
@@ -300,7 +300,7 @@ hanmos.onEnding(({ how, items }) => {
   }
   if (how === 'back') wentBack()
   else cameDown()
-  tell(how === 'phone' ? 'It is on your phone' : how === 'back' ? 'Put back' : 'Saved in Downloads')
+  tell(how === 'phone' ? 'It is on your phone' : how === 'back' ? 'Put back' : items[0]?.text !== undefined ? 'Ctrl+V pastes it' : paste ? 'Saved in Downloads. Ctrl+V pastes it' : 'Saved in Downloads')
   wake()
 })
 
@@ -318,6 +318,8 @@ function sentence(now: number): string {
   const { load, called, phones } = scene
   if (load?.from === 'pc') {
     const next = phones === 0 ? 'Scan the code with your phone' : 'Now touch your phone'
+    const [one] = load.items
+    if (one?.text !== undefined) return `${one.name}. ${next}`
     return load.items.length > 1 ? `${load.items.length} files. ${next}` : next
   }
   if (load) return seen && seen.pose === 'fist' ? 'Now open it' : 'Close your hand here, then open it'

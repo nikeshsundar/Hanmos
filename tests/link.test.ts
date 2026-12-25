@@ -90,12 +90,12 @@ beforeEach(async () => {
     // Like keep() in index.ts: one after the other, and it may fail on the way.
     swiped: async (items) => {
       for (const item of items) {
-        if (diskFull && swiped.length > 0) return false
+        if (diskFull && swiped.length > 0) return null
         await new Promise((done) => setTimeout(done, 20))
         swiped.push(item.name)
         link.forget([item])
       }
-      return true
+      return { paste: true }
     },
     name: () => 'MY-PC',
     appJoined: () => apps++,
@@ -256,6 +256,42 @@ describe('swiping from the Android app', () => {
     expect((await swipe(id, 'something-else')).status).toBe(404)
     expect((await swipe()).status).toBe(404)
     expect(swiped).toEqual([])
+  })
+})
+
+describe('something copied', () => {
+  const send = (body: string | Buffer): Promise<Answer> => ask('PUT', '/send?text', { body })
+  const id = (answer: Answer): string => (JSON.parse(answer.body) as { id: string }).id
+
+  it('goes up as a text, and never touches the disk', async () => {
+    const one = id(await send('Grüße 👋\r\nhttps://example.com'))
+    const two = id(await send('https://example.com'))
+    expect((await ask('POST', '/lift', { body: JSON.stringify({ ids: [one, two] }) })).status).toBe(200)
+    expect(lifted?.map(({ name, text, size, path }) => ({ name, text, size, path }))).toEqual([
+      { name: 'Text', text: 'Grüße 👋\nhttps://example.com', size: 28, path: '' },
+      { name: 'Link', text: 'https://example.com', size: 19, path: '' }
+    ])
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+  })
+  it('says whether it can be pasted, also to a phone that asks again', async () => {
+    const one = id(await send('hello'))
+    for (let time = 0; time < 2; time++) expect(JSON.parse((await ask('POST', '/swipe', { body: JSON.stringify({ ids: [one] }) })).body)).toEqual({ paste: true })
+    expect(swiped).toEqual(['Text'])
+  })
+  it('is not empty and not a book', async () => {
+    expect((await send('')).status).toBe(400)
+    expect((await send(' \n\0 ')).status).toBe(400)
+    expect((await send('a'.repeat(100_000))).status).toBe(200)
+    expect((await send('a'.repeat(100_001))).status).toBe(413)
+    expect((await send('a'.repeat(3_000_000))).status).toBe(413)
+    expect((await ask('PUT', '/send?text', { body: 'hello', stranger: true })).status).toBe(401)
+  })
+  it('comes down to the phone that touched it, and is not a file to fetch', async () => {
+    holding = [{ ...held('Text', ''), picture: false, text: 'hello' }]
+    const { items } = JSON.parse((await ask('POST', '/catch')).body) as { items: object[] }
+    expect(items).toEqual([{ id: 'one', name: 'Text', size: 4, picture: false, thumb: '', text: 'hello' }])
+    expect((await ask('GET', '/file/one')).status).toBe(404)
+    expect((await ask('GET', '/see/one')).status).toBe(404)
   })
 })
 
