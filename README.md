@@ -7,7 +7,7 @@
 **Close your fist at the webcam and the file is in your hand. Touch your phone and it is there.**<br>
 No cable, no cloud, no account, nothing to install on the phone.
 
-**[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
+**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
 
 ![Free](https://img.shields.io/badge/price-%240-2443d6?style=flat-square&labelColor=14182b)
 ![Windows 10 and 11](https://img.shields.io/badge/windows-10%20%2F%2011-2443d6?style=flat-square&labelColor=14182b)
@@ -22,6 +22,16 @@ No cable, no cloud, no account, nothing to install on the phone.
 <div align="center"><sub>This is the app itself: its own overlay and its own phone page, recorded frame by frame. A scripted hand stands in for the webcam. Photos: NASA.</sub></div>
 
 <br>
+
+## Watch the PC version
+
+<div align="center">
+
+<a href="docs/launch-pc.mp4"><img src="docs/launch-pc.webp" width="300" alt="The launch video of Hanmos for Windows. A photo is too big to mail. A hand grabs it off the PC's screen, a touch on the phone puts it down there, and it goes back the same way."></a>
+
+**[▶ Play it with sound](docs/launch-pc.mp4)** &nbsp;·&nbsp; 30 seconds
+
+</div>
 
 ## It is your hand
 
@@ -64,6 +74,14 @@ Right-click the icon by the clock to connect another phone, forget all phones, o
 ## The Android app
 
 Nobody needs it, but from an Android phone it is the quickest way: **swipe a photo up, and it is in Downloads on the PC.** No hand and no camera.
+
+<div align="center">
+
+<a href="docs/launch-android.mp4"><img src="docs/launch-android.webp" width="300" alt="The launch video of Hanmos for Android. A finger swipes a photo up and off the phone, and it lands on the PC."></a>
+
+**[▶ Play it with sound](docs/launch-android.mp4)** &nbsp;·&nbsp; 28 seconds
+
+</div>
 
 **[Get the APK](android/Hanmos-0.1.1.apk)** and open it on your phone. Android asks first, because it does not come from the Play Store.
 
@@ -154,5 +172,6 @@ Built with Electron, TypeScript and [three.js](https://threejs.org).
 - [Familjen Grotesk](https://github.com/Familjen/Familjen-Grotesk) for the letters (OFL 1.1)
 - [ZXing](https://github.com/zxing/zxing) and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) for reading the code in the Android app (Apache 2.0)
 - NASA for the photos in the films
+- Frank Wen's FluidR3 for the instruments in the launch videos (MIT)
 
 [MIT](LICENSE) © nikeshsundar
