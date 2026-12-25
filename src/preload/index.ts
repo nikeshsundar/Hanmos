@@ -15,7 +15,8 @@ const bridge: Bridge = {
   onEnding: (call) => on('ending', call),
   onSay: (call) => on('say', call),
   codeReady: () => ipcRenderer.send('code-ready'),
-  onCode: (call) => on('code', call)
+  onCode: (call) => on('code', call),
+  answer: (yes) => ipcRenderer.send('answer', yes)
 }
 
 contextBridge.exposeInMainWorld('hanmos', bridge)

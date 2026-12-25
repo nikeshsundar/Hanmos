@@ -1,14 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { lanAddress } from '../src/main/address'
+import { addressFacing, lanAddress } from '../src/main/address'
 import { Picked } from '../src/main/picked'
 
 /** What Windows says about itself, made up here so the tests run anywhere. */
 const pc = vi.hoisted(() => ({ networks: {} as Record<string, string>, wayOut: '', selected: '', asked: [] as string[] }))
 
 vi.mock('node:os', () => ({
-  networkInterfaces: () => Object.fromEntries(Object.entries(pc.networks).map(([name, address]) => [name, [{ family: 'IPv4', internal: false, address }]]))
+  networkInterfaces: () => Object.fromEntries(Object.entries(pc.networks).map(([name, address]) => [name, [{ family: 'IPv4', internal: false, address, netmask: '255.255.255.0' }]]))
 }))
 vi.mock('node:dgram', () => ({
   createSocket: () => ({ once: () => {}, close: () => {}, connect: (_port: number, _to: string, done: () => void) => done(), address: () => ({ address: pc.wayOut }) })
@@ -59,6 +59,15 @@ describe('what is selected', () => {
   it('is not "nothing" when File Explorer would not say', async () => {
     pc.selected = 'null'
     expect(await ask()).toBeNull()
+  })
+})
+
+describe('the address on the network of a phone', () => {
+  it('is the one that phone can see', () => {
+    pc.networks = { 'Ethernet 2': '10.0.7.2', 'Wi-Fi': '192.168.1.20' }
+    expect(addressFacing('192.168.1.77')).toBe('192.168.1.20')
+    expect(addressFacing('10.0.7.200')).toBe('10.0.7.2')
+    expect(addressFacing('172.16.0.1')).toBeNull()
   })
 })
 

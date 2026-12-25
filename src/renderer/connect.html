@@ -12,8 +12,12 @@
   <body data-is="waiting">
     <canvas id="table"></canvas>
     <main>
-      <h1 id="title">Scan this with your phone</h1>
-      <p id="lead">Use its camera or the Hanmos app, on the same Wi-Fi as this PC.</p>
+      <h1 id="title">Connect your phone</h1>
+      <p id="lead">Scan this with its camera. With the Hanmos app, open it on the same Wi-Fi and press Connect.</p>
+      <div id="asks" hidden>
+        <button id="yes" type="button">Connect</button>
+        <button id="no" type="button">No</button>
+      </div>
       <ol id="steps" hidden>
         <li>Click a file, or copy some text. With neither, it takes the whole screen.</li>
         <li>Press <kbd id="hotkey"></kbd></li>
@@ -26,7 +30,7 @@
         <li>College and hotel Wi-Fi often keeps devices apart. Turn on the phone's hotspot and connect this PC to it.</li>
         <li>You can also type this into the phone's browser to test: <b id="address"></b></li>
       </ul>
-      <button id="stuck" type="button" aria-expanded="false" aria-controls="help">The page does not open</button>
+      <button id="stuck" class="link" type="button" aria-expanded="false" aria-controls="help">The page does not open</button>
     </main>
     <script type="module" src="./src/connect.ts"></script>
   </body>

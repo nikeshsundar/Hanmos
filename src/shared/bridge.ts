@@ -32,6 +32,10 @@ export interface Code {
   address: string | null
   /** What has connected since the code was asked for: a phone's browser, or the Android app. */
   joined: 'page' | 'app' | null
+  /** What the phone with the app calls itself. Empty: it did not say. */
+  name: string
+  /** This phone has pressed Connect. Is that right? */
+  asking: { name: string; number: number } | null
   hotkey: string
 }
 
@@ -48,6 +52,8 @@ export interface Bridge {
   // The window with the code
   codeReady(): void
   onCode(call: (code: Code) => void): void
+  /** Let the phone in that is being asked about, or not. */
+  answer(yes: boolean): void
 }
 
 /** What a phone is told. */

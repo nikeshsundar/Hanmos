@@ -3,6 +3,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Knocks } from '../src/main/knock'
 import { Link, type Held } from '../src/main/link'
 
 const KEY = 'the-key-in-the-qr-code-1'
@@ -16,6 +17,7 @@ let counts: number[]
 let swiped: string[]
 let diskFull: boolean
 let apps: number
+let knocks: Knocks
 
 interface Answer {
   status: number
@@ -70,6 +72,7 @@ beforeEach(async () => {
   swiped = []
   diskFull = false
   apps = 0
+  knocks = new Knocks(() => {})
   link = new Link({
     pages: join(folder, 'pages'),
     inbox: join(folder, 'inbox'),
@@ -98,6 +101,8 @@ beforeEach(async () => {
       return { paste: true }
     },
     name: () => 'MY-PC',
+    knock: (name, from) => knocks.knock(name, from),
+    waitFor: (id, left) => knocks.wait(id, left),
     appJoined: () => apps++,
     phones: (count) => counts.push(count)
   })
@@ -256,6 +261,53 @@ describe('swiping from the Android app', () => {
     expect((await swipe(id, 'something-else')).status).toBe(404)
     expect((await swipe()).status).toBe(404)
     expect(swiped).toEqual([])
+  })
+})
+
+describe('a phone that presses Connect', () => {
+  const knock = (name: unknown = 'Pixel 8'): Promise<Answer> => ask('POST', '/knock', { body: JSON.stringify({ name }), stranger: true })
+  const how = (id: string): Promise<Answer> => ask('GET', `/knock/${id}`, { stranger: true })
+
+  it('gets the key after a yes at the PC, and at once', async () => {
+    const { id, number } = JSON.parse((await knock()).body) as { id: string; number: number }
+    expect(knocks.asking()).toMatchObject({ name: 'Pixel 8', number })
+    const began = Date.now()
+    const answer = how(id)
+    setTimeout(() => knocks.answer(true), 60)
+    expect(JSON.parse((await answer).body)).toEqual({ key: KEY, pc: 'MY-PC' })
+    expect(Date.now() - began).toBeLessThan(1000)
+  })
+  it('gets nothing before, and nothing after a no', async () => {
+    const first = await knock()
+    expect(first.body).not.toContain(KEY)
+    const { id } = JSON.parse(first.body) as { id: string }
+    expect((await ask('GET', '/hello', { stranger: true })).status).toBe(401)
+    const answer = how(id)
+    setTimeout(() => knocks.answer(false), 30)
+    expect(await answer).toMatchObject({ status: 403, body: 'No' })
+    expect((await knock()).status).toBe(429)
+  })
+  it('cannot ask about somebody else', async () => {
+    await knock()
+    knocks.answer(true)
+    const other = await how('00000000-0000-4000-8000-000000000000')
+    expect([other.status, other.body.includes(KEY)]).toEqual([410, false])
+    expect((await how('../hello')).status).toBe(401)
+  })
+  it('is noticed when it hangs up', async () => {
+    const { id } = JSON.parse((await knock()).body) as { id: string }
+    const wait = vi.spyOn(knocks, 'wait')
+    const line = request({ host: '127.0.0.1', port: link.port, path: `/knock/${id}` })
+    line.on('error', () => {})
+    line.end()
+    await until(() => wait.mock.calls.length > 0)
+    line.destroy()
+    expect(await wait.mock.results[0]!.value).toBe('wait')
+  })
+  it('is not a web page from somewhere else', async () => {
+    const answer = await ask('POST', '/knock', { body: '{}', stranger: true, headers: { origin: 'http://evil.example' } })
+    expect(answer.status).toBe(403)
+    expect(knocks.asking()).toBeNull()
   })
 })
 

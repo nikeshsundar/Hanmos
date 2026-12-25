@@ -10,8 +10,10 @@ import { describe, pictureType } from '../shared/names'
 import { APP_POLICY } from '../shared/policy'
 import { settingsFrom, type Settings } from '../shared/settings'
 import { Copied, forWindows, linkIn } from '../shared/words'
-import { addresses, lanAddress } from './address'
+import { addressFacing, addresses, lanAddress } from './address'
+import { Beacon } from './beacon'
 import { holdCopied, holdFiles, holdScreen, putDown, thumbOf } from './files'
+import { Knocks } from './knock'
 import { Link, type Held } from './link'
 import { Picked } from './picked'
 
@@ -28,6 +30,7 @@ let layer: BrowserWindow | null = null
 let codeWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let link: Link
+let beacon: Beacon | null = null
 let picked: Picked
 const hand = new Carrying<Held>()
 const copied = new Copied()
@@ -47,8 +50,13 @@ let from: Scene['from'] = null
 let whole = false
 /** How many phones there were when the code was asked for. One more, and it has done its work. */
 let phonesBefore = 0
-/** The Android app has scanned it. */
+/** The Android app has scanned it, or was let in. */
 let appJoined = false
+/** What the phone with the app calls itself, if it said so. */
+let appName = ''
+/** The window came up by itself, to ask about a phone. */
+let cameToAsk = false
+const knocks = new Knocks(knocked)
 let hotkeyWorks = false
 
 const pages = join(__dirname, '../renderer')
@@ -343,6 +351,9 @@ function listen(): void {
     else say('The camera did not start')
   })
   ipcMain.on('code-ready', () => void showCode())
+  ipcMain.on('answer', (event, yes: unknown) => {
+    if (event.sender === codeWindow?.webContents) letIn(yes === true)
+  })
 }
 
 // ---- Windows -----------------------------------------------------------------------
@@ -396,10 +407,16 @@ function openLayer(): void {
 }
 
 function openCode(): void {
+  cameToAsk = false
+  bringCode()
+  codeWindow?.show()
+}
+
+/** [quietly]: without taking the keyboard away from whatever somebody is typing into. */
+function bringCode(quietly = false): void {
   phonesBefore = link.phones()
   appJoined = false
   if (codeWindow) {
-    codeWindow.show()
     void showCode()
     return
   }
@@ -417,19 +434,69 @@ function openCode(): void {
     webPreferences: SAFE
   })
   lockDown(codeWindow)
-  codeWindow.once('ready-to-show', () => codeWindow?.show())
-  codeWindow.on('closed', () => (codeWindow = null))
+  codeWindow.once('ready-to-show', () => {
+    if (quietly) codeWindow?.showInactive()
+    else codeWindow?.show()
+    keepOnTop()
+  })
+  codeWindow.on('closed', () => {
+    codeWindow = null
+    letIn(false)
+  })
   void codeWindow.loadURL(`${APP}/connect.html`)
+}
+
+let stillOnTop: NodeJS.Timeout | undefined
+/** A question must not be hidden behind other windows. Windows does not always do this when it is told to, so it is told again. */
+function keepOnTop(): void {
+  clearTimeout(stillOnTop)
+  if (!codeWindow?.isVisible()) return
+  const asking = knocks.asking() !== null
+  if (codeWindow.isAlwaysOnTop() !== asking) codeWindow.setAlwaysOnTop(asking)
+  if (asking) stillOnTop = setTimeout(keepOnTop, 300)
+}
+
+/** A phone has knocked, or has gone away again. */
+function knocked(): void {
+  const asking = knocks.asking()
+  if (asking) {
+    if (!codeWindow) cameToAsk = true
+    const open = codeWindow
+    bringCode(true)
+    if (open?.isMinimized()) open.restore()
+    open?.showInactive()
+  }
+  keepOnTop()
+  void showCode()
+  // Nothing came of it, so it goes the way it came.
+  if (!asking && cameToAsk && !appJoined) codeWindow?.close()
+}
+
+/** What somebody at this PC said about the phone that knocked. */
+function letIn(yes: boolean): void {
+  const asking = knocks.asking()
+  if (!asking) return
+  if (yes) {
+    appJoined = true
+    appName = asking.name
+    // It came up by itself, so it goes by itself, once that has been read.
+    const mine = codeWindow
+    if (cameToAsk) setTimeout(() => !mine?.isDestroyed() && cameToAsk && !knocks.asking() && mine?.close(), 12_000)
+  }
+  knocks.answer(yes)
 }
 
 async function showCode(): Promise<void> {
   if (!codeWindow) return
   const address = await lanAddress()
+  const asking = knocks.asking()
   phonesBefore = Math.min(phonesBefore, link.phones())
   const code: Code = {
     // After the #, where a browser keeps it to itself until the page asks to pair.
     address: address && `http://${address}:${link.port}/#${settings.key}`,
     joined: link.phones() > phonesBefore ? 'page' : appJoined ? 'app' : null,
+    name: appName,
+    asking: asking && { name: asking.name, number: asking.number },
     hotkey: hotkeyText()
   }
   if (codeWindow && !codeWindow.isDestroyed()) codeWindow.webContents.send('code', code)
@@ -501,6 +568,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
     picked?.stop()
+    beacon?.close()
     link?.close()
     // Screenshots and half-sent files. Everything that landed has been moved out.
     if (inbox) rmSync(inbox, { recursive: true, force: true })
@@ -540,8 +608,11 @@ if (!app.requestSingleInstanceLock()) {
       },
       swiped,
       name: hostname,
+      knock: (name, from) => knocks.knock(name, from),
+      waitFor: (id, left) => knocks.wait(id, left),
       appJoined: () => {
         appJoined = true
+        appName = ''
         void showCode()
       },
       phones: () => update()
@@ -553,6 +624,8 @@ if (!app.requestSingleInstanceLock()) {
     } catch (error) {
       console.error('Could not open the door for phones', error)
     }
+    beacon = new Beacon((from) => ({ name: hostname(), port: link.port, key: settings.key, address: addressFacing(from) }))
+    void beacon.open()
     save()
     try {
       hotkeyWorks = globalShortcut.register(settings.hotkey, hotkeyPressed)
