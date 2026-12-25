@@ -65,13 +65,15 @@ Right-click the icon by the clock to connect another phone, forget all phones, o
 
 Nobody needs it, but from an Android phone it is the quickest way: **swipe a photo up, and it is in Downloads on the PC.** No hand and no camera.
 
+**[Get the APK](android/Hanmos-0.1.1.apk)** and open it on your phone. Android asks first, because it does not come from the Play Store.
+
 1. **Scan the code once,** from inside the app. It is the same code: right-click the icon by the clock, *Connect a phone…*
 2. **Choose photos or files,** or press *Share* in any other app and pick Hanmos.
 3. **Swipe up.**
 
 It needs Android 9 or newer and a Hanmos on the PC that is as new as the app, and it only sends. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there: Android cuts the line of an app you have left.
 
-To build it you need JDK 17 or newer and the Android SDK, which [Android Studio](https://developer.android.com/studio) brings along. Turn on USB debugging on the phone, plug it in, and:
+To build it yourself you need JDK 17 or newer and the Android SDK, which [Android Studio](https://developer.android.com/studio) brings along. Turn on USB debugging on the phone, plug it in, and:
 
 ```powershell
 cd android
