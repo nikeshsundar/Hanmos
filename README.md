@@ -27,9 +27,9 @@ No cable, no cloud, no account, nothing to install on the phone.
 
 <div align="center">
 
-<a href="docs/launch-pc.mp4"><img src="docs/launch-pc.webp" width="300" alt="The launch video of Hanmos for Windows. A photo is too big to mail. A hand grabs it off the PC's screen, a touch on the phone puts it down there, and it goes back the same way."></a>
+<a href="docs/launch-pc.mp4?raw=true"><img src="docs/launch-pc.webp" width="300" alt="The launch video of Hanmos for Windows. A photo is too big to mail. A hand grabs it off the PC's screen, a touch on the phone puts it down there, and it goes back the same way."></a>
 
-**[▶ Play it with sound](docs/launch-pc.mp4)** &nbsp;·&nbsp; 30 seconds
+**[Get it with sound](docs/launch-pc.mp4?raw=true)** &nbsp;·&nbsp; 30 seconds, 9 MB
 
 </div>
 
@@ -77,9 +77,9 @@ Nobody needs it, but from an Android phone it is the quickest way: **swipe a pho
 
 <div align="center">
 
-<a href="docs/launch-android.mp4"><img src="docs/launch-android.webp" width="300" alt="The launch video of Hanmos for Android. A finger swipes a photo up and off the phone, and it lands on the PC."></a>
+<a href="docs/launch-android.mp4?raw=true"><img src="docs/launch-android.webp" width="300" alt="The launch video of Hanmos for Android. A finger swipes a photo up and off the phone, and it lands on the PC."></a>
 
-**[▶ Play it with sound](docs/launch-android.mp4)** &nbsp;·&nbsp; 28 seconds
+**[Get it with sound](docs/launch-android.mp4?raw=true)** &nbsp;·&nbsp; 28 seconds, 9 MB
 
 </div>
 
