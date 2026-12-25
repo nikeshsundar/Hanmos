@@ -30,6 +30,12 @@ export interface LinkOptions {
   lifted(items: Held[]): boolean
   /** The phone changed its mind. */
   letGo(): void
+  /** Swiped off the phone's screen: no hand comes into it. False if they could not all be saved. */
+  swiped(items: Held[]): Promise<boolean>
+  /** What the phone may call this PC. */
+  name(): string
+  /** The Android app has scanned the code. It does not listen, so nothing else would say so. */
+  appJoined(): void
   /** How many phones are listening. */
   phones(count: number): void
 }
@@ -74,6 +80,10 @@ export class Link {
   private listeners = new Set<ServerResponse>()
   private given = new Map<string, { item: Held; until: number }>()
   private sent = new Map<string, { item: Held; until: number }>()
+  /** Saved on this PC, by id and until when that is remembered. A phone that missed the answer asks again. */
+  private landed = new Map<string, number>()
+  /** The swipe that is being saved now. */
+  private saving: Promise<unknown> = Promise.resolve()
   private beat: NodeJS.Timeout | null = null
   port = 0
 
@@ -152,6 +162,7 @@ export class Link {
     this.tell(': still here\n\n')
     const now = Date.now()
     for (const [id, { until }] of this.given) if (until < now) this.given.delete(id)
+    for (const [id, until] of this.landed) if (until < now) this.landed.delete(id)
     for (const [id, { item, until }] of this.sent) {
       if (until >= now) continue
       this.sent.delete(id)
@@ -196,6 +207,8 @@ export class Link {
     }
     if (what === 'PUT /send') return this.receive(request, answer, url.searchParams.get('name') ?? '')
     if (what === 'POST /lift') return this.lift(request, answer)
+    if (what === 'POST /swipe') return this.swipe(request, answer)
+    if (what === 'GET /hello') return this.json(answer, 200, { pc: this.options.name() })
     if (what === 'POST /letgo') {
       this.options.letGo()
       return this.json(answer, 200, {})
@@ -239,11 +252,12 @@ export class Link {
   }
 
   private async pair(request: IncomingMessage, answer: ServerResponse): Promise<void> {
-    const { key } = await this.body(request)
+    const { key, app } = await this.body(request)
     if (typeof key !== 'string' || !same(key, this.options.key())) return this.say(answer, 401, 'Scan the code on your PC')
     // Not Secure: there is no https on a home network without a scary warning.
     answer.setHeader('Set-Cookie', `${COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`)
-    this.json(answer, 200, {})
+    if (app === true) this.options.appJoined()
+    this.json(answer, 200, { pc: this.options.name() })
   }
 
   private knows(request: IncomingMessage): boolean {
@@ -307,9 +321,13 @@ export class Link {
     this.json(answer, 200, { id })
   }
 
-  private async lift(request: IncomingMessage, answer: ServerResponse): Promise<void> {
+  private async ids(request: IncomingMessage): Promise<unknown[]> {
     const { ids } = await this.body(request)
-    const wanted = Array.isArray(ids) ? ids.slice(0, MOST_ITEMS) : []
+    return Array.isArray(ids) ? ids.slice(0, MOST_ITEMS) : []
+  }
+
+  private async lift(request: IncomingMessage, answer: ServerResponse): Promise<void> {
+    const wanted = await this.ids(request)
     const found = wanted.flatMap((id) => this.sent.get(id as string) ?? [])
     if (found.length === 0) return this.json(answer, 404, {})
     if (!this.options.lifted(found.map(({ item }) => item))) return this.json(answer, 409, {})
@@ -318,8 +336,28 @@ export class Link {
     this.json(answer, 200, {})
   }
 
+  private async swipe(request: IncomingMessage, answer: ServerResponse): Promise<void> {
+    const wanted = [...new Set(await this.ids(request))] as string[]
+    // One after the other: a phone that stopped waiting asks again while the first is still being copied.
+    const before = this.saving
+    const now = before.then(() => this.save(wanted, answer))
+    this.saving = now.catch(() => {})
+    return now
+  }
+
+  private async save(wanted: string[], answer: ServerResponse): Promise<void> {
+    // Part of it gone cold is all of it gone cold, or the phone would say that everything arrived.
+    if (wanted.length === 0 || !wanted.every((id) => this.sent.has(id) || this.landed.has(id))) return this.json(answer, 404, {})
+    const items = wanted.flatMap((id) => this.sent.get(id)?.item ?? [])
+    if (items.length > 0 && !(await this.options.swiped(items))) return this.json(answer, 507, {})
+    this.json(answer, 200, {})
+  }
+
   /** Landed on the PC, so there is nothing left here to pick up again. */
   forget(items: Held[]): void {
-    for (const { id } of items) this.sent.delete(id)
+    for (const { id } of items) {
+      this.sent.delete(id)
+      this.landed.set(id, Date.now() + SENT_MS)
+    }
   }
 }

@@ -13,6 +13,9 @@ let holding: Held[] | null
 let lifted: Held[] | null
 let full: boolean
 let counts: number[]
+let swiped: string[]
+let diskFull: boolean
+let apps: number
 
 interface Answer {
   status: number
@@ -64,6 +67,9 @@ beforeEach(async () => {
   holding = lifted = null
   full = false
   counts = []
+  swiped = []
+  diskFull = false
+  apps = 0
   link = new Link({
     pages: join(folder, 'pages'),
     inbox: join(folder, 'inbox'),
@@ -81,6 +87,18 @@ beforeEach(async () => {
       return true
     },
     letGo: () => (lifted = null),
+    // Like keep() in index.ts: one after the other, and it may fail on the way.
+    swiped: async (items) => {
+      for (const item of items) {
+        if (diskFull && swiped.length > 0) return false
+        await new Promise((done) => setTimeout(done, 20))
+        swiped.push(item.name)
+        link.forget([item])
+      }
+      return true
+    },
+    name: () => 'MY-PC',
+    appJoined: () => apps++,
     phones: (count) => counts.push(count)
   })
   await link.open(0)
@@ -103,7 +121,7 @@ describe('the door', () => {
       expect([answer.status, answer.headers['content-type']]).toEqual([200, type])
     }
     expect((await ask('GET', '/assets/notes.txt', { stranger: true })).status).toBe(401)
-    for (const [method, path] of [['GET', '/events'], ['POST', '/catch'], ['PUT', '/send?name=a'], ['POST', '/lift'], ['POST', '/letgo'], ['GET', '/file/one'], ['GET', '/see/one']]) {
+    for (const [method, path] of [['GET', '/events'], ['POST', '/catch'], ['PUT', '/send?name=a'], ['POST', '/lift'], ['POST', '/letgo'], ['POST', '/swipe'], ['GET', '/hello'], ['GET', '/file/one'], ['GET', '/see/one']]) {
       expect((await ask(method!, path!, { stranger: true })).status, path).toBe(401)
     }
   })
@@ -191,6 +209,53 @@ describe('sending from the phone', () => {
     one.destroy()
     await until(() => readdirSync(join(folder, 'inbox')).length === 0)
     expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+  })
+})
+
+describe('swiping from the Android app', () => {
+  const send = async (name: string): Promise<string> => (JSON.parse((await ask('PUT', `/send?name=${name}`, { body: 'x' })).body) as { id: string }).id
+  const swipe = (...ids: string[]): Promise<Answer> => ask('POST', '/swipe', { body: JSON.stringify({ ids }) })
+
+  it('says who the PC is, and tells an app from a page', async () => {
+    expect(JSON.parse((await ask('GET', '/hello')).body)).toEqual({ pc: 'MY-PC' })
+    await ask('POST', '/pair', { body: JSON.stringify({ key: KEY }), stranger: true })
+    expect(apps).toBe(0)
+    await ask('POST', '/pair', { body: JSON.stringify({ key: 'wrong', app: true }), stranger: true })
+    expect(apps).toBe(0)
+    expect(JSON.parse((await ask('POST', '/pair', { body: JSON.stringify({ key: KEY, app: true }), stranger: true })).body)).toEqual({ pc: 'MY-PC' })
+    expect(apps).toBe(1)
+  })
+  it('saves without a hand', async () => {
+    const ids = [await send('a.jpg'), await send('b.jpg')]
+    expect((await swipe(...ids)).status).toBe(200)
+    expect(swiped).toEqual(['a.jpg', 'b.jpg'])
+    expect(lifted).toBeNull()
+  })
+  it('saves once, even if the phone missed the answer and asks again', async () => {
+    const id = await send('a.jpg')
+    expect((await swipe(id, id)).status).toBe(200)
+    expect((await swipe(id)).status).toBe(200)
+    expect(swiped).toEqual(['a.jpg'])
+  })
+  it('saves once, even if the phone asks again while it is still being copied', async () => {
+    const id = await send('a.jpg')
+    const both = await Promise.all([swipe(id), swipe(id)])
+    expect(both.map(({ status }) => status)).toEqual([200, 200])
+    expect(swiped).toEqual(['a.jpg'])
+  })
+  it('saves only the rest after a full disk', async () => {
+    const ids = [await send('a.jpg'), await send('b.jpg')]
+    diskFull = true
+    expect((await swipe(...ids)).status).toBe(507)
+    diskFull = false
+    expect((await swipe(...ids)).status).toBe(200)
+    expect(swiped).toEqual(['a.jpg', 'b.jpg'])
+  })
+  it('never says that everything arrived when a part was not there', async () => {
+    const id = await send('a.jpg')
+    expect((await swipe(id, 'something-else')).status).toBe(404)
+    expect((await swipe()).status).toBe(404)
+    expect(swiped).toEqual([])
   })
 })
 

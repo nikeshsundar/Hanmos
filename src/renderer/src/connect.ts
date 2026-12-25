@@ -36,7 +36,7 @@ function draw(): void {
   if (!now) return
   const is = now.joined ? 'connected' : now.address ? 'waiting' : 'offline'
   document.body.dataset['is'] = is
-  steps!.hidden = is !== 'connected'
+  steps!.hidden = now.joined !== 'page'
   if (is !== 'waiting') helping = false
   help!.hidden = !helping
   lead!.hidden = helping
@@ -46,20 +46,20 @@ function draw(): void {
   stuck!.setAttribute('aria-expanded', String(helping))
   if (is === 'connected') {
     title!.textContent = 'Your phone is ready'
-    lead!.textContent = 'Keep its page open. Now try it:'
+    lead!.textContent = now.joined === 'app' ? 'Choose a photo in the app and swipe it up. It lands in Downloads here.' : 'Keep its page open. Now try it:'
   } else if (is === 'offline') {
     title!.textContent = 'This PC is not on a network'
     lead!.textContent = 'Connect it to the same Wi-Fi as your phone, and the code will appear here.'
   } else {
     title!.textContent = helping ? 'If the page does not open' : 'Scan this with your phone'
-    lead!.textContent = 'Use its camera, on the same Wi-Fi as this PC.'
+    lead!.textContent = 'Use its camera or the Hanmos app, on the same Wi-Fi as this PC.'
   }
   if (!table) return
-  const wanted = is === 'connected' ? 'lesson' : helping || !now.address ? 'nothing' : now.address
+  const wanted = now.joined === 'page' ? 'lesson' : now.joined === 'app' ? 'ready' : helping || !now.address ? 'nothing' : now.address
   if (wanted === shown) return
   shown = wanted
   table.teaching = wanted === 'lesson'
-  if (wanted === 'lesson') table.open()
+  if (wanted === 'lesson' || wanted === 'ready') table.open()
   else if (wanted === 'nothing') table.away()
   else table.offer([card(wanted)])
 }

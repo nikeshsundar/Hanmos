@@ -236,7 +236,7 @@ function moveSheets(now: number, seconds: number): void {
       sheet.print.lay(start, { ...start, y: -innerHeight / 2 - start.height * 1.2 }, portion(age, 0, 420))
       over = age > 430
     } else {
-      const desk = onDesk(sheet, start, i)
+      const desk = onDesk(sheet, how === 'swiped' ? { ...start, y: 0 } : start, i)
       const away = portion(age, 1900, 480)
       if (away === 0) sheet.print.lay(start, desk, portion(age, i * 60, 400))
       else sheet.print.lay(desk, { ...desk, x: 0, y: -innerHeight / 2, width: 60, height: 60 / sheet.print.ratio, turn: 0 }, away)
@@ -245,6 +245,14 @@ function moveSheets(now: number, seconds: number): void {
     }
   })
   if (over) clear(last)
+}
+
+/** Swiped on a phone: in from below, as if it had flown off the top of that screen. */
+function flyIn(items: Item[]): void {
+  if (last) clear(last)
+  last = pickUp(items, false)
+  const { source, sheets, born } = last
+  last.left = { how: 'swiped', at: born, from: sheets.map(() => source) }
 }
 
 function clear(bundle: Bundle): void {
@@ -282,8 +290,9 @@ hanmos.onScene((next) => {
   wake()
 })
 
-hanmos.onEnding(({ how }) => {
-  if (held && hand) {
+hanmos.onEnding(({ how, items }) => {
+  if (how === 'swiped') flyIn(items)
+  else if (held && hand) {
     if (last) clear(last)
     last = held
     held = null
@@ -291,7 +300,7 @@ hanmos.onEnding(({ how }) => {
   }
   if (how === 'back') wentBack()
   else cameDown()
-  tell(how === 'phone' ? 'It is on your phone' : how === 'pc' ? 'Saved in Downloads' : 'Put back')
+  tell(how === 'phone' ? 'It is on your phone' : how === 'back' ? 'Put back' : 'Saved in Downloads')
   wake()
 })
 

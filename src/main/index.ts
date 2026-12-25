@@ -41,6 +41,8 @@ let from: Scene['from'] = null
 let whole = false
 /** How many phones there were when the code was asked for. One more, and it has done its work. */
 let phonesBefore = 0
+/** The Android app has scanned it. */
+let appJoined = false
 let hotkeyWorks = false
 
 const pages = join(__dirname, '../renderer')
@@ -210,25 +212,47 @@ function putBack(): void {
   if (was) end({ how: 'back', items: forShow(was)!.items })
 }
 
+/** Moves them to Downloads and says so. Throws if that does not work for one of them. */
+async function keep(items: Held[]): Promise<void> {
+  const folder = app.getPath('downloads')
+  let first = ''
+  for (const item of items) {
+    const path = await putDown(item, folder)
+    first ||= path
+    // One at a time: if the next one fails, the phone can still send the rest.
+    link.forget([item])
+  }
+  const note = new Notification({ title: 'Saved in Downloads', body: describe(items), silent: true })
+  note.on('click', () => shell.showItemInFolder(first))
+  note.show()
+}
+
+/** From the Android app. The swipe was the yes, so there is no hand to wait for and no camera. */
+async function swiped(items: Held[]): Promise<boolean> {
+  try {
+    // While they are still where they were sent to.
+    await Promise.all(items.slice(0, 3).map(async (item) => (item.thumb ||= await thumbOf(item.path))))
+    await keep(items)
+    showLayer()
+    tellLayer('ending', { how: 'swiped', items: forShow({ from: 'phone', items })!.items })
+    if (!watching() && !hand.now()) hideSoon()
+    return true
+  } catch (error) {
+    console.error('Could not save', error)
+    say('Could not save that in Downloads')
+    return false
+  }
+}
+
 async function landHere(): Promise<void> {
   const items = hand.land('pc')
   if (!items) return
-  const folder = app.getPath('downloads')
   // A long video takes a while. Closing the hand again must not pick up something else.
   busy = true
   try {
-    let first = ''
-    for (const item of items) {
-      const path = await putDown(item, folder)
-      first ||= path
-      // One at a time: if the next one fails, the phone can still send the rest.
-      link.forget([item])
-    }
+    await keep(items)
     landed = items[0]!.id
     end({ how: 'pc', items: forShow({ from: 'phone', items })!.items })
-    const note = new Notification({ title: 'Saved in Downloads', body: describe(items), silent: true })
-    note.on('click', () => shell.showItemInFolder(first))
-    note.show()
   } catch (error) {
     console.error('Could not save', error)
     call(false)
@@ -327,6 +351,7 @@ function openLayer(): void {
 
 function openCode(): void {
   phonesBefore = link.phones()
+  appJoined = false
   if (codeWindow) {
     codeWindow.show()
     void showCode()
@@ -358,7 +383,7 @@ async function showCode(): Promise<void> {
   const code: Code = {
     // After the #, where a browser keeps it to itself until the page asks to pair.
     address: address && `http://${address}:${link.port}/#${settings.key}`,
-    joined: link.phones() > phonesBefore,
+    joined: link.phones() > phonesBefore ? 'page' : appJoined ? 'app' : null,
     hotkey: hotkeyText()
   }
   if (codeWindow && !codeWindow.isDestroyed()) codeWindow.webContents.send('code', code)
@@ -463,6 +488,12 @@ if (!app.requestSingleInstanceLock()) {
       },
       letGo: () => {
         if (hand.now()?.from === 'phone') putBack()
+      },
+      swiped,
+      name: hostname,
+      appJoined: () => {
+        appJoined = true
+        void showCode()
       },
       phones: () => update()
     })

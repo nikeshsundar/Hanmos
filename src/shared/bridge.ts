@@ -20,16 +20,16 @@ export interface Looks {
 }
 
 export interface Ending {
-  /** Where it came down: on the phone, on this PC, or back where it was. */
-  how: 'phone' | 'pc' | 'back'
+  /** Where it came down: on the phone, on this PC, or back where it was. Swiped ones never were in the hand. */
+  how: 'phone' | 'pc' | 'back' | 'swiped'
   items: Item[]
 }
 
 export interface Code {
   /** What the QR code says. Null: this PC is not on any network. */
   address: string | null
-  /** A phone has connected since the code was asked for. */
-  joined: boolean
+  /** What has connected since the code was asked for: a phone's browser, or the Android app. */
+  joined: 'page' | 'app' | null
   hotkey: string
 }
 
