@@ -14,11 +14,15 @@ import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The PC at the other end: where it is, the secret from its QR code, and what it calls itself. */
+/** The PC at the other end: where it is, the secret that lets this phone in, and what it calls itself. */
 data class Pc(val address: String, val key: String, val name: String = "") {
     val host get() = address.substringBefore(':')
 
     companion object {
+        private val KEY = Regex("""[\w-]{22,64}""")
+
+        fun isKey(text: String) = KEY.matches(text)
+
         private val CODE = Regex("""http://(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})/#([\w-]{22,64})""")
 
         /** What the QR code says, see showCode in src/main/index.ts. Null: some other code. */
@@ -32,6 +36,9 @@ class Refused(val status: Int) : IOException("The PC said $status")
 /** A Hanmos from before there was an app. It would pair, and then not know what a swipe is. */
 class TooOld : IOException("The PC did not say its name")
 
+/** This phone has asked to be let in. The number stands on both, so nobody lets in another one. */
+class Knock(val id: String, val number: Int)
+
 /** Nothing has moved for too long. */
 private const val STUCK_MS = 25_000L
 
@@ -42,7 +49,7 @@ private const val STUCK_MS = 25_000L
  * Everything here waits, so none of it may run on the main thread. Only [stop]
  * and [isStuck] may be called from anywhere.
  */
-class Link(private val pc: Pc, private val open: (URL) -> HttpURLConnection) {
+class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
     @Volatile private var line: HttpURLConnection? = null
     @Volatile private var movedAt = 0L
     @Volatile var stopped = false
@@ -62,6 +69,32 @@ class Link(private val pc: Pc, private val open: (URL) -> HttpURLConnection) {
         val answer = ask("POST", "/pair") { write(it, JSONObject().put("key", pc.key).put("app", true)) }
         if (!answer.has("pc")) throw TooOld()
         return pc.copy(name = answer.getString("pc"))
+    }
+
+    /** Asks to be let in, without a key. [me]: what the PC shows. */
+    fun knock(me: String): Knock = ask("POST", "/knock") { write(it, JSONObject().put("name", me)) }.let { Knock(it.getString("id"), it.getInt("number")) }
+
+    /** Waits for somebody at the PC to say yes. The answer comes with the key. */
+    fun waitFor(knock: Knock): Pc {
+        var lost = 0
+        while (true) {
+            val answer = try {
+                ask("GET", "/knock/${knock.id}", 25_000)
+            } catch (why: IOException) {
+                // The yes may have been said and got lost on the way.
+                if (why is Refused || stopped || ++lost > 3) throw why
+                Thread.sleep(500)
+                continue
+            }
+            val key = answer.optString("key")
+            if (Pc.isKey(key)) return pc.copy(key = key, name = answer.optString("pc"))
+        }
+    }
+
+    /** The same PC, somewhere else. */
+    fun moveTo(there: Pc, way: (URL) -> HttpURLConnection) {
+        pc = there
+        open = way
     }
 
     /** Is it there, and does it still know this phone? Better to hear so before a long video than after. */
@@ -124,6 +157,9 @@ class Link(private val pc: Pc, private val open: (URL) -> HttpURLConnection) {
             val status = line.responseCode
             if (status != 200) throw Refused(status)
             return JSONObject(line.inputStream.use { it.readBytes() }.decodeToString())
+        } catch (why: RuntimeException) {
+            // [stop] closed the line in the middle of it, and the line stumbles over that now and then.
+            throw if (stopped) IOException("Stopped", why) else why
         } finally {
             this.line = null
             line.disconnect()

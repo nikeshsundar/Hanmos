@@ -47,7 +47,7 @@ You need Windows 10 or 11 and a webcam.
 
 Windows may say it does not know this app, because the installer is not signed. Signing costs money every year. Choose **More info**, then **Run anyway**. If you would rather not, [run it from the code](#for-developers).
 
-The hand comes up holding a code. Scan it with your phone's camera, keep that page open, and you are connected. If Windows asks whether Hanmos may use the network, choose **Allow**.
+The hand comes up holding a code. Scan it with your phone's camera, keep that page open, and you are connected. With the [Android app](#the-android-app) there is nothing to scan. If Windows asks whether Hanmos may use the network, choose **Allow**.
 
 ## PC to phone
 
@@ -93,13 +93,15 @@ Nobody needs it, but from an Android phone it is the quickest way: **swipe somet
 
 </div>
 
-**[Get the APK](android/Hanmos-0.2.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
+**[Get the APK](android/Hanmos-0.3.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
 
-1. **Scan the code once,** from inside the app. It is the same code: right-click the icon by the clock, *Connect a phone…*
+1. **Press Connect.** The app looks around on your Wi-Fi and shows your PC. Your PC then asks if that is your phone, and both show the same number. Press **Connect** there too. That is once and for all.
 2. **Copy something** in any app, a text, a link or a picture, and open Hanmos. It is already lying there. Or choose photos or files, or press *Share* in another app and pick Hanmos.
 3. **Swipe up.** <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes it on the PC. Photos and files are in Downloads as well.
 
 It only offers what you copied in the last two minutes, and nothing leaves the phone before you swipe. What a password manager has marked as secret is not offered: for that, press **Paste**.
+
+If your PC does not turn up, press **Scan the code** instead. It is the same code as for the page: right-click the icon by the clock, *Connect a phone…* When the Wi-Fi gives your PC a new address, the app finds it again by itself.
 
 It needs Android 9 or newer and a Hanmos on the PC that is as new as the app, and it only sends. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there: Android cuts the line of an app you have left.
 
@@ -147,7 +149,8 @@ flowchart LR
 | It works at home but not at college | That Wi-Fi keeps devices apart. Turn on the phone's hotspot and connect the PC to it |
 | The hand is not seen | Come closer, turn on a light, show the whole hand |
 | <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes something else | Something was copied on the PC after it. Files are still in Downloads. A text has to be sent again |
-| The Android app says "That did not get through" | The PC may have got a new address from the Wi-Fi. Press *Scan again* |
+| The Android app says "That did not get through" | The PC is off, asleep or on another Wi-Fi. If it is a new PC, press *Connect again* |
+| The Android app does not find the PC | Both need the same Wi-Fi, and Hanmos must be running. Some Wi-Fis keep devices apart, as at a college: use the phone's hotspot. Or scan the code |
 | "Your PC went quiet" | The phone's screen went dark. Wake it, and the page connects again |
 
 This is version 0.3. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
@@ -186,6 +189,7 @@ cd android
 | `android/…/TableView.kt`, `Swipe.kt` | The Android app: everything that moves on its table, and what counts as a swipe |
 | `android/…/Motion.kt` | The springs it all hangs on, and the scraps of paper |
 | `android/…/Pc.kt` | How the Android app talks to `link.ts` |
+| `android/…/Nearby.kt` | How it finds the PC on the Wi-Fi, by asking `beacon.ts` |
 
 Built with Electron, TypeScript and [three.js](https://threejs.org).
 

@@ -10,20 +10,24 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.provider.MediaStore
+import android.text.TextUtils
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.CaptureActivity
+import java.io.IOException
 import kotlin.concurrent.thread
 
 /**
- * The one screen there is. Scan the code once, choose something, share it here
+ * The one screen there is. Connect to a PC on the Wi-Fi once, choose something, share it here
  * from another app or copy it there, and swipe it up: it lands in Downloads on
  * the PC, and Ctrl+V pastes it.
  */
@@ -35,12 +39,13 @@ class MainActivity : Activity() {
     private lateinit var first: Button
     private lateinit var second: Button
     private lateinit var third: Button
+    private lateinit var rows: LinearLayout
 
     private var pc: Pc? = null
     private var chosen: List<Chosen> = emptyList()
     /** Said above the files that lie there, when there were more than fit. */
     private var words = ""
-    /** What is being sent now, if anything. */
+    /** What is being sent or asked now, if anything. */
     private var job: Link? = null
     /** Shared from another app before there was a PC, or while something else was on its way. */
     private var waiting: List<Uri> = emptyList()
@@ -60,12 +65,13 @@ class MainActivity : Activity() {
         first = findViewById(R.id.first)
         second = findViewById(R.id.second)
         third = findViewById(R.id.third)
+        rows = findViewById(R.id.rows)
         makeRoom()
         table.onSwiped = ::send
         table.onArmed = ::armed
         table.header = findViewById(R.id.header)
         table.onPlaceTouched = { if (pc == null) scan() else choosePhotos() }
-        pcName.setOnClickListener { scan() }
+        pcName.setOnClickListener { look() }
 
         // Not when something was shared: that is wanted on the table, and at once.
         if (state == null && intent.action == Intent.ACTION_MAIN) open()
@@ -78,6 +84,16 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         take(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (looking) callOut()
+    }
+
+    override fun onStop() {
+        search?.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -121,6 +137,10 @@ class MainActivity : Activity() {
     private class Press(val text: Int, val does: () -> Unit)
 
     private fun show(heading: Int, text: CharSequence, one: Press? = null, two: Press? = null, three: Press? = null) {
+        looking = false
+        search?.stop()
+        rows.removeAllViews()
+        rows.visibility = View.GONE
         title.setText(heading)
         lead.text = text
         for ((button, press) in listOf(first to one, second to two, third to three)) {
@@ -128,7 +148,7 @@ class MainActivity : Activity() {
             if (press != null) button.setText(press.text)
             button.setOnClickListener { press?.does?.invoke() }
         }
-        val busy = heading == R.string.sending_title
+        val busy = job != null
         // A phone that goes to sleep takes its Wi-Fi with it.
         window.run { if (busy) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val name = pc?.name.orEmpty()
@@ -148,9 +168,12 @@ class MainActivity : Activity() {
             one.translationY = rise
             one.animate().alpha(1f).translationY(0f).setStartDelay(late + i * 50L).setDuration(340).setInterpolator(DecelerateInterpolator(2.2f))
         }
+        settled = SystemClock.uptimeMillis() + late + 100
         late = 0
     }
     private var late = 0L
+    /** When all of that is up. */
+    private var settled = 0L
 
     /** Far enough up. What it said before comes back if the finger does. */
     private fun armed(yes: Boolean) {
@@ -159,15 +182,10 @@ class MainActivity : Activity() {
     }
     private var said: CharSequence = ""
 
-    private fun askToScan(why: Int = R.string.scan_lead) {
-        table.scan()
-        show(R.string.scan_title, getString(why), Press(R.string.scan_button, ::scan))
-    }
-
     /** Nothing chosen yet. */
     private fun ready() {
         chosen = emptyList()
-        if (pc == null) return askToScan()
+        if (pc == null) return look()
         table.place()
         show(R.string.ready_title, getString(R.string.ready_lead), Press(R.string.photos_button, ::choosePhotos), Press(R.string.files_button, ::chooseFiles), Press(R.string.paste_button) { paste(asked = true) })
     }
@@ -195,6 +213,121 @@ class MainActivity : Activity() {
         kept.edit().clear().apply { if (one != null) putString("address", one.address).putString("key", one.key).putString("name", one.name) }.apply()
     }
 
+    /** On the page that looks for a PC. */
+    private var looking = false
+    private var search: Search? = null
+    private var near: List<Found> = emptyList()
+    /** It has bad news to tell, and nothing else may be said over it. */
+    private var told = false
+
+    /** Looks around on the Wi-Fi. [why]: what went wrong before. */
+    private fun look(why: Int = 0) {
+        near = emptyList()
+        told = why != 0
+        table.search()
+        val back = if (pc == null) null else Press(R.string.cancel_button) { if (chosen.isEmpty()) ready() else layAgain() }
+        show(R.string.look_title, getString(if (why == 0) R.string.look_lead else why), two = Press(R.string.scan_button, ::scan), three = back)
+        looking = true
+        callOut()
+        val now = search
+        // Still nobody. Then there is the other way.
+        if (why == 0) table.postDelayed({
+            if (looking && search === now && near.isEmpty()) {
+                table.scan()
+                lead.setText(R.string.look_nobody)
+            }
+        }, NOBODY_MS)
+    }
+
+    private fun callOut() {
+        search?.stop()
+        lateinit var mine: Search
+        mine = Search({ roads(this) }, pc?.key.orEmpty()) { one -> runOnUiThread { if (looking && search === mine) heard(one) } }
+        search = mine
+        thread { mine.run() }
+    }
+
+    /** One button for each PC. One is all most people will ever see. */
+    private fun heard(one: Found) {
+        // As many as there is room for.
+        val most = if (resources.configuration.screenHeightDp < 640) 3 else 4
+        if (near.size >= most || near.any { it.id == one.id }) return
+        if (near.isEmpty()) table.search()
+        near = near + one
+        if (!told) lead.setText(if (near.size == 1) R.string.look_found else R.string.look_found_many)
+        val dp = resources.displayMetrics.density
+        val button = Button(this, null, 0, R.style.Press).apply {
+            text = getString(R.string.connect_button, one.name)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { connect(one) }
+            alpha = 0f
+            translationY = 22 * dp
+        }
+        rows.visibility = View.VISIBLE
+        rows.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (10 * dp).toInt() })
+        button.animate().alpha(1f).translationY(0f).setStartDelay(maxOf(0, settled - SystemClock.uptimeMillis())).setDuration(340).setInterpolator(DecelerateInterpolator(2.2f))
+    }
+
+    /** Knocks. Somebody at the PC says yes once, and never has to again. */
+    private fun connect(to: Found) {
+        pc?.let { if (to.mine) return joined(it.copy(address = to.address, name = to.name)) }
+        val link = Link(Pc(to.address, ""), wayTo(to.address.substringBefore(':'), this))
+        job = link
+        table.search()
+        val stop = Press(R.string.cancel_button) { link.stop() }
+        show(R.string.joining_title, "", two = stop)
+        thread {
+            val answer = runCatching {
+                val knock = link.knock(Settings.Global.getString(contentResolver, "device_name") ?: Build.MODEL)
+                runOnUiThread {
+                    if (job !== link) return@runOnUiThread
+                    table.search(knock.number.toString())
+                    show(R.string.knock_title, getString(R.string.knock_lead, to.name, knock.number), two = stop)
+                }
+                link.waitFor(knock)
+            }
+            runOnUiThread {
+                job = null
+                if (isDestroyed) return@runOnUiThread
+                answer.onSuccess(::joined).onFailure {
+                    look(when {
+                        link.stopped -> 0
+                        it !is Refused -> R.string.scan_lost
+                        it.status == 403 -> R.string.knock_no
+                        it.status == 410 -> R.string.knock_late
+                        it.status == 429 -> R.string.knock_busy
+                        else -> R.string.scan_old
+                    })
+                }
+            }
+        }
+    }
+
+    private fun joined(there: Pc) {
+        remember(there)
+        // What was shared, or was lying there when the PC had moved, is still wanted.
+        when {
+            waiting.isNotEmpty() || waitingText != null -> takeWaiting()
+            chosen.isNotEmpty() -> layAgain()
+            else -> ready()
+        }
+    }
+
+    /** The PC does not answer where it used to be. The Wi-Fi gives out new addresses now and then. */
+    private fun findAgain(lost: Pc, link: Link): Pc? {
+        var there: Pc? = null
+        lateinit var search: Search
+        search = Search({ roads(this) }, lost.key) {
+            if (it.mine) {
+                there = lost.copy(address = it.address)
+                search.stop()
+            }
+        }
+        search.run(FIND_MS) { !link.stopped }
+        return there
+    }
+
     /** Not with the library's own helper: that one needs yet another library just to be loaded. */
     @Suppress("DEPRECATION")
     private fun scan() {
@@ -207,22 +340,14 @@ class MainActivity : Activity() {
     }
 
     private fun scanned(code: String) {
-        val found = Pc.from(code) ?: return askToScan(R.string.scan_other)
+        val found = Pc.from(code) ?: return look(R.string.scan_other)
         table.search()
         show(R.string.joining_title, "")
         thread {
             val answer = runCatching { Link(found, wayTo(found.host, this)).pair() }
             runOnUiThread {
-                answer.onSuccess {
-                    remember(it)
-                    // What was shared, or was lying there when the PC had moved, is still wanted.
-                    when {
-                        waiting.isNotEmpty() || waitingText != null -> takeWaiting()
-                        chosen.isNotEmpty() -> layAgain()
-                        else -> ready()
-                    }
-                }.onFailure {
-                    askToScan(when (it) {
+                answer.onSuccess(::joined).onFailure {
+                    look(when (it) {
                         is Refused -> R.string.scan_forgotten
                         is TooOld -> R.string.scan_old
                         else -> R.string.scan_lost
@@ -327,7 +452,7 @@ class MainActivity : Activity() {
     /** Android only lets an app look at what was copied while it is in front. */
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has)
-        if (has && pc != null && job == null && !coming && chosen.isEmpty()) paste(asked = false)
+        if (has && pc != null && job == null && !coming && !looking && chosen.isEmpty()) paste(asked = false)
     }
 
     /** Lays what was copied on the table. Not [asked] for: only if it is news, and not a password. */
@@ -382,7 +507,7 @@ class MainActivity : Activity() {
 
     /** Swiped off the top. The table has shown it leaving; this makes it true. */
     private fun send() {
-        val to = pc ?: return askToScan()
+        val to = pc ?: return look()
         val all = chosen
         val began = SystemClock.uptimeMillis()
         val link = Link(to, wayTo(to.host, this))
@@ -393,7 +518,14 @@ class MainActivity : Activity() {
         watch(link)
         thread {
             val answer = runCatching {
-                val now = link.hello()
+                val now = try {
+                    link.hello()
+                } catch (why: IOException) {
+                    // Also if it was a no: another PC may live at that address now.
+                    val there = (if (link.stopped) null else findAgain(to, link)) ?: throw why
+                    link.moveTo(there, wayTo(there.host, this))
+                    link.hello()
+                }
                 now to upload(link, all) { if (known) table.post { if (job === link) table.progress(it) } }
             }
             // The print needs its time to leave and to arrive, however fast the Wi-Fi is.
@@ -456,7 +588,7 @@ class MainActivity : Activity() {
         }.onFailure { why ->
             if (why is Refused && why.status == 401) {
                 remember(null)
-                return askToScan(R.string.scan_forgotten)
+                return look(R.string.scan_forgotten)
             }
             table.comeBack(upset = !byHand)
             if (byHand) return lying()
@@ -465,8 +597,8 @@ class MainActivity : Activity() {
                 why is Refused && why.status == 507 -> getString(R.string.full_lead)
                 else -> getString(R.string.lost_lead)
             }
-            // The PC may have a new address. The code knows it.
-            val again = if (why is Refused || why is Unreadable) null else Press(R.string.scan_again_button, ::scan)
+            // It was looked for already. Perhaps it is another PC now, or another Wi-Fi.
+            val again = if (why is Refused || why is Unreadable) null else Press(R.string.connect_again_button) { look() }
             show(R.string.lost_title, text, again, Press(R.string.cancel_button, ::cancel))
         }
     }
@@ -475,6 +607,8 @@ class MainActivity : Activity() {
         const val CHOOSE = 1
         const val SCAN = 2
         const val LEAVE_MS = 800L
+        const val NOBODY_MS = 6000L
+        const val FIND_MS = 2800L
         /** Set by password managers. The name is only there from Android 13 on, and the mark works before. */
         const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
     }

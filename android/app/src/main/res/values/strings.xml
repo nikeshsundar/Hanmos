@@ -2,13 +2,23 @@
 <resources>
     <string name="app_name">Hanmos</string>
 
-    <string name="scan_title">Connect to your PC</string>
-    <string name="scan_lead">On your PC, right-click the Hanmos icon by the clock and choose “Connect a phone”. Then scan the code.</string>
+    <string name="look_title">Connect to your PC</string>
+    <string name="look_lead">Looking around on your Wi-Fi. Hanmos must be running on the PC.</string>
+    <string name="look_found">Found it on your Wi-Fi.</string>
+    <string name="look_found_many">Which one is yours?</string>
+    <string name="look_nobody">No PC has answered yet. It must be on the same Wi-Fi, with Hanmos running. Or right-click the Hanmos icon by its clock, choose “Connect a phone” and scan the code.</string>
+    <string name="connect_button">Connect to %1$s</string>
+    <string name="connect_again_button">Connect again</string>
+    <string name="knock_title">Now press Connect on the PC</string>
+    <string name="knock_lead">%1$s asks if this is your phone. Both show the number %2$d.</string>
+    <string name="knock_no">Somebody at the PC said no.</string>
+    <string name="knock_late">Nobody pressed Connect on the PC. Try it again.</string>
+    <string name="knock_busy">Your PC does not want to be asked right now. Try again in a minute.</string>
     <string name="scan_button">Scan the code</string>
     <string name="scan_prompt">Point it at the code on your PC</string>
     <string name="scan_other">That is not a code from Hanmos. Choose “Connect a phone” on your PC and scan the one it shows.</string>
     <string name="scan_old">Hanmos on your PC is older than this app. Update it there, then scan the code again.</string>
-    <string name="scan_forgotten">Your PC does not know this phone any more. Scan the code again.</string>
+    <string name="scan_forgotten">Your PC does not know this phone any more. Connect again.</string>
     <string name="scan_lost">Your PC did not answer. Both must be on the same Wi-Fi, and Windows must let Hanmos use the network.</string>
     <string name="joining_title">Finding your PC</string>
 
@@ -26,7 +36,6 @@
     <string name="armed_title">Let go to send</string>
     <string name="lying_action">Send to your PC</string>
     <string name="cancel_button">Cancel</string>
-    <string name="scan_again_button">Scan again</string>
 
     <string name="sending_title">On its way</string>
     <string name="stop_button">Stop</string>

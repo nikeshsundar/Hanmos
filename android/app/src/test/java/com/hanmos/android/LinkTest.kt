@@ -74,6 +74,27 @@ class LinkTest {
         assertTrue(link().swipe(listOf("one")))
     }
 
+    @Test fun `is let in after a yes`() {
+        answer = 200 to """{"id":"abc","number":47}"""
+        val link = Link(Pc("127.0.0.1:${server.address.port}", "")) { it.openConnection() as HttpURLConnection }
+        val knock = link.knock("Pixel 8 \uD83D\uDC4B")
+        assertEquals(47, knock.number)
+        assertEquals("Pixel 8 \uD83D\uDC4B", JSONObject(got.decodeToString()).getString("name"))
+        answer = 200 to "{}"
+        thread { Thread.sleep(150); answer = 200 to """{"key":"$key","pc":"MY-PC"}""" }
+        assertEquals(Pc("127.0.0.1:${server.address.port}", key, "MY-PC"), link.waitFor(knock))
+        assertEquals("GET /knock/abc hanmos=", heard.last())
+    }
+
+    @Test fun `is not let in after a no, or by something that is no key`() {
+        answer = 403 to "No"
+        assertEquals(403, assertThrows(Refused::class.java) { link().waitFor(Knock("abc", 47)) }.status)
+        answer = 200 to """{"key":"a b\nc","pc":"MY-PC"}"""
+        val link = link()
+        thread { Thread.sleep(150); link.stop(); answer = 410 to "" }
+        assertThrows(IOException::class.java) { link.waitFor(Knock("abc", 47)) }
+    }
+
     @Test fun `tells a no from a silence`() {
         answer = 401 to "Scan the code on your PC"
         assertEquals(401, assertThrows(Refused::class.java) { link().hello() }.status)

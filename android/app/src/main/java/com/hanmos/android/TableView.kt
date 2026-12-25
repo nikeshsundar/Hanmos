@@ -123,12 +123,15 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
     /** Looking for the code on the PC. */
     fun scan() = show(Shows.SCAN)
 
-    /** It has the code. Is the PC there? */
-    fun search() {
+    /** Is the PC there? [number]: it is, and shows this one too. */
+    fun search(number: String = "") {
+        sought = number
         level.snap(0f)
         pcAway.snap(0f)
         show(Shows.SEARCH)
     }
+
+    private var sought = ""
 
     /** An empty place, waiting for something to be put there. */
     fun place() = show(Shows.PLACE)
@@ -932,8 +935,8 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
         }
         line.alpha = 255
         pcSize.snap(0.62f + 0.04f * sin(one.age * 5))
-        drawPc(canvas, one, "")
-        for (i in 0..2) {
+        drawPc(canvas, one, sought)
+        if (sought.isEmpty()) for (i in 0..2) {
             fill.color = sleeve
             val hop = if (still) 0f else max(0f, sin(one.age * 6 - i * 0.9f))
             canvas.drawCircle(x + (i - 1) * 20 * dp, y - hop * 9 * dp, 5.5f * dp, fill)
