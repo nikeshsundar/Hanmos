@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Link, type Held } from '../src/main/link'
 
 const KEY = 'the-key-in-the-qr-code-1'
@@ -194,6 +194,38 @@ describe('sending from the phone', () => {
   })
 })
 
+describe('files nobody picks up', () => {
+  // Before the door opens, so that its clock is the one that can be turned.
+  const openAgain = async (): Promise<void> => {
+    link.close()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    await link.open(0)
+  }
+  afterEach(() => vi.useRealTimers())
+  const send = async (): Promise<string> => (JSON.parse((await ask('PUT', '/send?name=film.mp4', { body: 'film' })).body) as { id: string }).id
+  const lift = (id: string): Promise<Answer> => ask('POST', '/lift', { body: JSON.stringify({ ids: [id] }) })
+
+  it('are thrown away after an hour, and the phone is told', async () => {
+    await openAgain()
+    const id = await send()
+    vi.advanceTimersByTime(59 * 60_000)
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([`${id}.mp4`])
+    vi.advanceTimersByTime(2 * 60_000)
+    await until(() => readdirSync(join(folder, 'inbox')).length === 0)
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+    expect((await lift(id)).status).toBe(404)
+  })
+  it('are kept while a hand has them', async () => {
+    await openAgain()
+    const id = await send()
+    vi.advanceTimersByTime(59 * 60_000)
+    expect((await lift(id)).status).toBe(200)
+    vi.advanceTimersByTime(5 * 60_000)
+    await new Promise((done) => setTimeout(done, 50))
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([`${id}.mp4`])
+  })
+})
+
 describe('listening', () => {
   it('hears at once, and again when something changes', async () => {
     const one = await phone()
@@ -212,5 +244,19 @@ describe('listening', () => {
     link.forgetPhones()
     await until(() => one.heard().includes('forgotten'))
     expect(one.heard()).toContain('event: forgotten')
+  })
+  it('says nothing more to a phone that was forgotten, even if its line is slow to close', async () => {
+    await phone()
+    await phone()
+    const errors: unknown[] = []
+    const caught = (error: unknown): void => void errors.push(error)
+    process.prependListener('uncaughtException', caught)
+    link.forgetPhones()
+    expect(link.phones()).toBe(0)
+    expect(counts.at(-1)).toBe(0)
+    link.push()
+    await new Promise((done) => setTimeout(done, 50))
+    process.off('uncaughtException', caught)
+    expect(errors).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
 import type { PhoneState } from '../../shared/bridge'
-import type { Item } from '../../shared/carry'
+import { LARGEST, type Item } from '../../shared/carry'
 import { describe, pictureType, sizeText } from '../../shared/names'
 import type { Resting, Table } from './table'
 
@@ -127,14 +127,15 @@ function heard(next: PhoneState): void {
     if (!same) void offer(load.items)
     return
   }
-  if (is === 'carried' && !load) {
-    if (mine && next.landed && mine.ids.includes(next.landed)) {
-      show('sent', 'It is on your PC', `${describe(mine.names)} is in Downloads.`, { text: 'Send another', press: () => files.click() }, { text: 'Done', press: idle })
-      onTable((one) => one.open())
-      mine = null
-    } else void hold()
+  if (mine && !load && next.landed && mine.ids.includes(next.landed) && (is === 'carried' || is === 'holding' || is === 'lost')) {
+    show('sent', 'It is on your PC', `${describe(mine.names)} is in Downloads.`, { text: 'Send another', press: () => files.click() }, { text: 'Done', press: idle })
+    onTable((one) => one.open())
+    mine = null
     return
   }
+  if (is === 'carried' && !load) return hold()
+  // The line was cut and is back. What was sent up from here is still there.
+  if (is === 'lost' && mine) return load?.items.some(({ id }) => mine!.ids.includes(id)) ? carried() : hold()
   // Another phone has it, or it went back.
   if (is === 'air' && !catching) idle()
   if (is === 'joining' || is === 'lost' || is === 'scan') idle()
@@ -227,7 +228,10 @@ async function landed(items: Item[]): Promise<void> {
     image.alt = item!.name
     overlay(image, place)
     table?.hide(true)
-  } else if (!table) overlay((await printsOf([item!], []))[0], null)
+  } else if (!place) {
+    const [drawn] = await printsOf([item!], [])
+    if (still()) overlay(drawn, null)
+  }
 }
 
 /** Whatever has come up in the meantime. */
@@ -252,7 +256,11 @@ function save(items: Item[]): void {
 files.addEventListener('change', () => {
   const chosen = [...(files.files ?? [])].slice(0, 20)
   files.value = ''
-  if (chosen.length > 0) void send(chosen)
+  const heavy = chosen.find(({ size }) => size > LARGEST)
+  if (heavy) {
+    idle()
+    lead.textContent = `${describe([heavy])} is too big to carry. ${sizeText(LARGEST)} is the most.`
+  } else if (chosen.length > 0) void send(chosen)
 })
 
 let laid: HTMLCanvasElement[] = []
@@ -260,6 +268,7 @@ let laid: HTMLCanvasElement[] = []
 async function send(chosen: File[]): Promise<void> {
   const total = chosen.reduce((sum, one) => sum + one.size, 0)
   let [stopped, done] = [false, 0]
+  mine = null
   progress.value = 0
   show('sending', 'Getting it ready', `${describe(chosen)}, ${sizeText(total)}`, {
     text: 'Stop',
@@ -280,9 +289,10 @@ async function send(chosen: File[]): Promise<void> {
       ids.push(await put(file, (sent) => (progress.value = (done + sent) / Math.max(total, 1))))
       done += file.size
     }
-    mine = { ids, names: chosen.map(({ name }) => ({ name })) }
     await drawn
-    await hold()
+    if (stopped) return next()
+    mine = { ids, names: chosen.map(({ name }) => ({ name })) }
+    hold()
   } catch {
     if (stopped) return next()
     show('idle', 'That did not get through', 'Check the Wi-Fi and try again.', choose)
@@ -304,30 +314,36 @@ function put(file: File, sent: (bytes: number) => void): Promise<string> {
 }
 
 /** Lying on the phone's screen, waiting for a hand. */
-async function hold(): Promise<void> {
+function hold(): void {
   if (!mine) return idle()
   show('holding', 'Touch it to pick it up', describe(mine.names), { text: 'Change', press: () => files.click() }, { text: 'Cancel', press: next })
   if (table) table.lay(laid)
   else overlay(laid[0], null)
 }
 
-async function lift(): Promise<void> {
-  if (!mine) return
-  const { ids } = mine
+/** On its way to the PC. */
+function carried(): void {
   show('carried', 'Now open your hand at your PC', 'Close it in front of the camera first, then open it.', {
     text: 'Put it back',
     press: () => void fetch('/letgo', { method: 'POST' }).catch(() => {})
   })
+}
+
+async function lift(): Promise<void> {
+  if (!mine) return
+  const { ids } = mine
+  carried()
   void table?.take()
   navigator.vibrate?.(25)
   try {
     const answer = await fetch('/lift', { method: 'POST', body: JSON.stringify({ ids }) })
     if (answer.status === 404) {
+      mine = null
       show('idle', 'It has gone cold', 'Choose it once more.', choose)
       onTable((one) => one.open())
-    } else if (!answer.ok) await hold()
+    } else if (!answer.ok) hold()
   } catch {
-    await hold()
+    hold()
   }
 }
 

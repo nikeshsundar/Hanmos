@@ -34,7 +34,7 @@ function card(text: string): HTMLCanvasElement {
 
 function draw(): void {
   if (!now) return
-  const is = now.phones > 0 ? 'connected' : now.address ? 'waiting' : 'offline'
+  const is = now.joined ? 'connected' : now.address ? 'waiting' : 'offline'
   document.body.dataset['is'] = is
   steps!.hidden = is !== 'connected'
   if (is !== 'waiting') helping = false

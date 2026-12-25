@@ -33,11 +33,14 @@ const hand = new Carrying<Held>()
 let called = false
 let calledTimer: NodeJS.Timeout | undefined
 let hideTimer: NodeJS.Timeout | undefined
-/** A hand has closed and Hanmos is still finding out on what. */
-let taking = false
+/** Finding out what a hand has closed on, or still saving what it let go of. */
+let busy = false
 let landed: string | null = null
 let looks: Looks | null = null
 let from: Scene['from'] = null
+let whole = false
+/** How many phones there were when the code was asked for. One more, and it has done its work. */
+let phonesBefore = 0
 let hotkeyWorks = false
 
 const pages = join(__dirname, '../renderer')
@@ -84,7 +87,7 @@ function watching(): boolean {
 }
 
 function scene(): Scene {
-  return { watching: watching(), called, load: forShow(hand.now()), phones: link.phones(), from }
+  return { watching: watching(), called, load: forShow(hand.now()), phones: link.phones(), from, whole }
 }
 
 const phoneState = (): PhoneState => ({ pc: hostname(), load: forShow(hand.now()), landed, looks })
@@ -156,13 +159,13 @@ function watchEscape(): void {
 }
 
 async function take(): Promise<void> {
-  if (taking || hand.now()) return
-  taking = true
+  if (busy || hand.now()) return
+  busy = true
   const [mouse, { bounds }] = [screen.getCursorScreenPoint(), screen.getPrimaryDisplay()]
   from = { x: mouse.x - bounds.x, y: mouse.y - bounds.y }
   try {
     const paths = await picked.ask()
-    if (!paths) return say('Windows was slow to say what is selected. Try again.')
+    if (!paths) return say('Windows did not say what is selected. Try again.')
     let items: Held[]
     if (paths.length > 0) {
       items = await holdFiles(paths.slice(0, MOST_FILES))
@@ -185,6 +188,7 @@ async function take(): Promise<void> {
     }
     // Esc, or a phone, got there first.
     if (!watching() || !hand.lift('pc', items, Date.now())) return
+    whole = paths.length === 0
     landed = null
     update()
     if (link.phones() === 0) openCode()
@@ -192,7 +196,7 @@ async function take(): Promise<void> {
     console.error('Could not pick that up', error)
     say('That slipped through. Try again.')
   } finally {
-    taking = false
+    busy = false
   }
 }
 
@@ -210,13 +214,16 @@ async function landHere(): Promise<void> {
   const items = hand.land('pc')
   if (!items) return
   const folder = app.getPath('downloads')
+  // A long video takes a while. Closing the hand again must not pick up something else.
+  busy = true
   try {
     let first = ''
     for (const item of items) {
       const path = await putDown(item, folder)
       first ||= path
+      // One at a time: if the next one fails, the phone can still send the rest.
+      link.forget([item])
     }
-    link.forget(items)
     landed = items[0]!.id
     end({ how: 'pc', items: forShow({ from: 'phone', items })!.items })
     const note = new Notification({ title: 'Saved in Downloads', body: describe(items), silent: true })
@@ -226,6 +233,8 @@ async function landHere(): Promise<void> {
     console.error('Could not save', error)
     call(false)
     say('Could not save that in Downloads')
+  } finally {
+    busy = false
   }
 }
 
@@ -317,8 +326,10 @@ function openLayer(): void {
 }
 
 function openCode(): void {
+  phonesBefore = link.phones()
   if (codeWindow) {
     codeWindow.show()
+    void showCode()
     return
   }
   codeWindow = new BrowserWindow({
@@ -343,10 +354,11 @@ function openCode(): void {
 async function showCode(): Promise<void> {
   if (!codeWindow) return
   const address = await lanAddress()
+  phonesBefore = Math.min(phonesBefore, link.phones())
   const code: Code = {
     // After the #, where a browser keeps it to itself until the page asks to pair.
     address: address && `http://${address}:${link.port}/#${settings.key}`,
-    phones: link.phones(),
+    joined: link.phones() > phonesBefore,
     hotkey: hotkeyText()
   }
   if (codeWindow && !codeWindow.isDestroyed()) codeWindow.webContents.send('code', code)
@@ -442,7 +454,7 @@ if (!app.requestSingleInstanceLock()) {
         return items
       },
       lifted: (items) => {
-        if (taking || !hand.lift('phone', items, Date.now())) return false
+        if (busy || !hand.lift('phone', items, Date.now())) return false
         landed = null
         update()
         // The small pictures can follow. The hand is already on its way.

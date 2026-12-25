@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { Item } from '../shared/carry'
+import { LARGEST, type Item } from '../shared/carry'
 import { pictureType, safeName, splitName } from '../shared/names'
 
 /** A file together with where it is. The place never leaves this PC. */
@@ -37,7 +37,8 @@ export interface LinkOptions {
 const COOKIE = 'hanmos'
 /** A slow phone still gets its file, and nothing stays up for grabs all day. */
 const GIVEN_MS = 10 * 60_000
-const LARGEST = 2_000_000_000
+/** A file sent up and never picked up. After this the phone is told it has gone cold. */
+const SENT_MS = 60 * 60_000
 const MOST_ITEMS = 20
 const BEAT_MS = 15_000
 
@@ -72,7 +73,7 @@ export class Link {
   private server: Server | null = null
   private listeners = new Set<ServerResponse>()
   private given = new Map<string, { item: Held; until: number }>()
-  private sent = new Map<string, Held>()
+  private sent = new Map<string, { item: Held; until: number }>()
   private beat: NodeJS.Timeout | null = null
   port = 0
 
@@ -129,20 +130,33 @@ export class Link {
 
   /** Tells every phone what to show now. */
   push(): void {
-    const line = `data: ${JSON.stringify(this.options.state())}\n\n`
-    for (const one of this.listeners) one.write(line)
+    this.tell(`data: ${JSON.stringify(this.options.state())}\n\n`)
+  }
+
+  private tell(text: string): void {
+    // Writing to a line that is closing is an error nobody catches, and stops the app.
+    for (const one of this.listeners) if (!one.writableEnded && !one.destroyed) one.write(text)
   }
 
   /** Every phone has to scan again. */
   forgetPhones(): void {
-    for (const one of this.listeners) one.end('event: forgotten\ndata: {}\n\n')
+    const all = [...this.listeners]
+    // Gone from here at once. The line to a phone that is asleep can take minutes to close.
+    this.listeners.clear()
     this.given.clear()
+    for (const one of all) one.end('event: forgotten\ndata: {}\n\n')
+    if (all.length > 0) this.options.phones(0)
   }
 
   private keepAlive(): void {
-    for (const one of this.listeners) one.write(': still here\n\n')
+    this.tell(': still here\n\n')
     const now = Date.now()
     for (const [id, { until }] of this.given) if (until < now) this.given.delete(id)
+    for (const [id, { item, until }] of this.sent) {
+      if (until >= now) continue
+      this.sent.delete(id)
+      rm(item.path, { force: true }).catch((error: unknown) => console.error('Link:', error))
+    }
   }
 
   // ---- Answering ------------------------------------------------------------
@@ -289,16 +303,18 @@ export class Link {
       await rm(path, { force: true })
       throw error
     }
-    this.sent.set(id, { id, name: safe, size, picture: pictureType(safe) !== null, thumb: '', path })
+    this.sent.set(id, { item: { id, name: safe, size, picture: pictureType(safe) !== null, thumb: '', path }, until: Date.now() + SENT_MS })
     this.json(answer, 200, { id })
   }
 
   private async lift(request: IncomingMessage, answer: ServerResponse): Promise<void> {
     const { ids } = await this.body(request)
     const wanted = Array.isArray(ids) ? ids.slice(0, MOST_ITEMS) : []
-    const items = wanted.flatMap((id) => this.sent.get(id as string) ?? [])
-    if (items.length === 0) return this.json(answer, 404, {})
-    if (!this.options.lifted(items)) return this.json(answer, 409, {})
+    const found = wanted.flatMap((id) => this.sent.get(id as string) ?? [])
+    if (found.length === 0) return this.json(answer, 404, {})
+    if (!this.options.lifted(found.map(({ item }) => item))) return this.json(answer, 409, {})
+    // Not to be thrown away while it is in the hand.
+    for (const one of found) one.until = Date.now() + SENT_MS
     this.json(answer, 200, {})
   }
 

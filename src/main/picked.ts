@@ -79,7 +79,7 @@ export class Picked {
     if (tab < 0) return
     try {
       const paths: unknown = JSON.parse(line.slice(tab + 1))
-      const list = Array.isArray(paths) ? paths.filter((one): one is string => typeof one === 'string') : []
+      const list = Array.isArray(paths) ? paths.filter((one): one is string => typeof one === 'string') : null
       this.waiting.get(Number(line.slice(0, tab)))?.(list)
     } catch {
       this.waiting.get(Number(line.slice(0, tab)))?.(null)

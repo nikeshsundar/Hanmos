@@ -31,5 +31,6 @@ export async function lanAddress(): Promise<string | null> {
   const real = all.filter(({ name }) => !PRETEND.test(name))
   if (out && real.some(({ address }) => address === out)) return out
   // No internet, or a VPN has taken over the way out. The Wi-Fi is still there.
-  return (real.find(({ name }) => /wi-?fi|wlan|wireless/i.test(name)) ?? real[0] ?? all[0])?.address ?? null
+  // With a Hyper-V switch on the network card, the real address sits on a pretend one.
+  return (real.find(({ name }) => /wi-?fi|wlan|wireless/i.test(name)) ?? real[0] ?? all.find(({ address }) => address === out) ?? all[0])?.address ?? null
 }

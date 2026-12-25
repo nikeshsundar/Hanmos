@@ -23,7 +23,7 @@ const SAY_MS = 3200
 /** A hand gone this long is on its way to the phone. */
 const GONE_MS = 1200
 
-let scene: Scene = { watching: false, called: false, load: null, phones: 0, from: null }
+let scene: Scene = { watching: false, called: false, load: null, phones: 0, from: null, whole: false }
 let cameraOn = false
 let seen: Seen | null = null
 let seenAt = -Infinity
@@ -38,6 +38,8 @@ const watcher = new Watcher({
   saw,
   failed: (why) => {
     cameraOn = false
+    seen = null
+    grip.forget()
     hanmos.cameraFailed(why)
   }
 })
@@ -185,7 +187,7 @@ async function dress(sheet: Sheet, item: Item): Promise<void> {
 }
 
 function pickUp(items: Item[], fromHere: boolean): Bundle {
-  const whole = fromHere && items[0]!.name.startsWith('Screen ')
+  const whole = fromHere && scene.whole
   const { x, y } = scene.from ?? { x: innerWidth / 2, y: innerHeight / 2 }
   const source: Place = whole
     ? { x: 0, y: 0, z: 2, width: innerWidth, height: innerHeight, turn: 0, bow: 0 }
@@ -255,13 +257,15 @@ function clear(bundle: Bundle): void {
 
 hanmos.onScene((next) => {
   const [was, is] = [scene.load?.items[0]?.id, next.load?.items[0]?.id]
+  // Somebody is waiting for the camera. If it failed before, it gets another try.
+  const asked = (next.called && !scene.called) || (next.load?.from === 'phone' && !scene.load)
   scene = next
   if (!next.watching) {
     cameraOn = false
     seen = null
     grip.forget()
   }
-  watcher.set(next.watching)
+  watcher.set(next.watching, asked)
   grip.openFor = next.load?.from === 'pc' ? PUT_BACK_MS : OPEN_MS
   if (next.load && is !== was) {
     if (last) clear(last)

@@ -66,7 +66,8 @@ export async function putDown(item: Held, folder: string): Promise<string> {
     const path = join(folder, numbered(item.name, time))
     try {
       await copyFile(item.path, path, constants.COPYFILE_EXCL)
-      await rm(item.path, { force: true })
+      // It is saved. A virus scanner still reading the old one does not change that.
+      await rm(item.path, { force: true }).catch((error: unknown) => console.error('Left behind', error))
       return path
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error

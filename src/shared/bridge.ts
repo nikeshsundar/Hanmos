@@ -9,6 +9,8 @@ export interface Scene {
   phones: number
   /** Where the mouse was when something was picked up: most likely on the file. */
   from: { x: number; y: number } | null
+  /** The load is a picture of the whole screen, and not a file that was selected. */
+  whole: boolean
 }
 
 /** The hand in front of the camera, so the phone can show the same one. Never written down. */
@@ -26,7 +28,8 @@ export interface Ending {
 export interface Code {
   /** What the QR code says. Null: this PC is not on any network. */
   address: string | null
-  phones: number
+  /** A phone has connected since the code was asked for. */
+  joined: boolean
   hotkey: string
 }
 

@@ -36,6 +36,7 @@ export class Watcher {
   /** Goes up at every start and stop, so a late answer knows it is late. */
   private turn = 0
   private wanted = false
+  private broken = false
   private reopened = false
   private leftness = 0.5
   private left = false
@@ -47,10 +48,11 @@ export class Watcher {
     this.video.playsInline = true
   }
 
-  set(on: boolean): void {
-    if (on === this.wanted) return
+  /** One that failed stays off, however often it is told to be on, until somebody asks for it again. */
+  set(on: boolean, asked = false): void {
+    if (on === this.wanted && !(on && asked && this.broken)) return
     this.wanted = on
-    this.reopened = false
+    this.broken = this.reopened = false
     this.turn++
     if (on) void this.start(this.turn)
     else this.stop()
@@ -59,7 +61,15 @@ export class Watcher {
   /** Loads the tracker ahead of time. It takes seconds, and the camera stays off. */
   warm(): Promise<Worker> {
     if (!this.tracker) {
-      this.tracker = load((found) => this.hear(found))
+      this.tracker = load(
+        (found) => this.hear(found),
+        (why) => {
+          console.error('The hand tracker stopped', why)
+          this.tracker = null
+          this.busy = false
+          if (this.wanted && !this.broken) this.fail(why)
+        }
+      )
       // Not for good: the next try starts afresh.
       this.tracker.catch(() => (this.tracker = null))
     }
@@ -79,7 +89,7 @@ export class Watcher {
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         if (turn !== this.turn) return
         this.stop()
-        if (this.reopened) return this.events.failed('AbortError')
+        if (this.reopened) return this.fail('AbortError')
         // Chromium drops a camera that was opened while it was still counting
         // them, just after the start. A second time in a row it means it.
         this.reopened = true
@@ -92,8 +102,15 @@ export class Watcher {
       this.look(tracker, turn)
     } catch (error) {
       if (turn !== this.turn) return
-      this.events.failed(error instanceof DOMException ? error.name : String(error))
+      this.fail(error instanceof DOMException ? error.name : String(error))
     }
+  }
+
+  private fail(why: string): void {
+    this.turn++
+    this.broken = true
+    this.stop()
+    this.events.failed(why)
   }
 
   private stop(): void {
@@ -167,18 +184,23 @@ export function likelyTone([r, g, b]: Tone): Tone | null {
   }) as Tone
 }
 
-function load(hear: (found: Found) => void): Promise<Worker> {
+/** `died` is for a tracker that worked and then stopped. One that never starts is a failed promise. */
+function load(hear: (found: Found) => void, died: (why: string) => void): Promise<Worker> {
   return new Promise((resolve, reject) => {
     const tracker = new Worker(new URL('./tracker.ts', import.meta.url))
+    let ready = false
     const broken = (why: string): void => {
       tracker.terminate()
-      reject(new Error(why))
+      if (ready) died(why)
+      else reject(new Error(why))
     }
     tracker.onerror = (event) => broken(event.message)
     tracker.onmessage = ({ data }: MessageEvent<FromTracker>) => {
       if ('found' in data) hear(data.found)
-      else if ('ready' in data) resolve(tracker)
-      else broken(data.broken)
+      else if ('ready' in data) {
+        ready = true
+        resolve(tracker)
+      } else broken(data.broken)
     }
   })
 }

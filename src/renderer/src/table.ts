@@ -101,22 +101,28 @@ export class Table {
     this.wake()
   }
 
-  /** The hand opens and the prints come down. */
-  letGo(): Promise<Resting> {
+  /** The hand opens and the prints come down. Null: it was touched before there were any. */
+  letGo(): Promise<Resting | null> {
+    if (this.prints.length === 0) {
+      this.away()
+      return Promise.resolve(null)
+    }
     this.start = this.prints.map((one, i) => this.inHand(one, i))
     return new Promise((done) => this.go('letting go', () => done(this.resting())))
   }
 
   /** On the table, with no hand in sight. */
-  lay(canvases: HTMLCanvasElement[]): Resting {
+  lay(canvases: HTMLCanvasElement[]): void {
     this.put(canvases)
-    this.fit()
     this.go('lying')
-    return this.resting()
   }
 
   /** The hand comes, closes on them and is off. */
   take(): Promise<void> {
+    if (this.prints.length === 0) {
+      this.away()
+      return Promise.resolve()
+    }
     this.hide(false)
     return new Promise((done) => this.go('taking', done))
   }

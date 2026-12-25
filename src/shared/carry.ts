@@ -16,6 +16,9 @@ export interface Load<T extends Item = Item> {
   items: T[]
 }
 
+/** The largest file a phone may send, in bytes. */
+export const LARGEST = 2_000_000_000
+
 /** Nobody carries a file for longer than this. They have walked off. */
 export const TIRED_MS = 60_000
 

@@ -2,7 +2,8 @@
 #
 # Hanmos starts this when it starts itself and keeps it running. Each line it
 # reads is a request: an id, then a window handle, or 0 for the one in front.
-# Each line it writes is the answer: the id, a tab, and a JSON array of paths.
+# Each line it writes is the answer: the id, a tab, and a JSON array of paths,
+# or null if File Explorer would not say.
 #
 # Read-only. It asks File Explorer and the desktop, and nothing else.
 
@@ -120,6 +121,6 @@ function Get-Picked([IntPtr]$window) {
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $id, $window = $line.Trim() -split ' '
   if (-not $id) { continue }
-  try { $paths = @(Get-Picked ([IntPtr][long]$window)) } catch { $paths = @(); [Console]::Error.WriteLine("$_ $($_.ScriptStackTrace)") }
-  [Console]::Out.WriteLine("$id`t" + (ConvertTo-Json -Compress -InputObject $paths))
+  try { $answer = ConvertTo-Json -Compress -InputObject @(Get-Picked ([IntPtr][long]$window)) } catch { $answer = 'null'; [Console]::Error.WriteLine("$_ $($_.ScriptStackTrace)") }
+  [Console]::Out.WriteLine("$id`t$answer")
 }
