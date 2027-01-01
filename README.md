@@ -115,7 +115,7 @@ Once connected, the two stay connected. You do not have to open the app again, n
 | --- | --- |
 | **Look through the phone's photos on the PC** | Right-click the icon by the clock, *Photos on my phone…* Click one to see it large. Save it, or tick several: they land in Downloads, and <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes them |
 | **Copy on the PC, paste on the phone** | Nothing. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> on the PC and paste on the phone. Texts, links and pictures |
-| **Copy on the phone, paste on the PC** | One tap. Copy it, pull down the notifications and press **Send what I copied**. Or select some text and choose **Copy to PC** from the menu that comes up. There is a tile for the quick settings as well |
+| **Copy on the phone, paste on the PC** | One tap. Copy it, pull down the notifications and press **Send what I copied** (if you do not see it, unfold the Hanmos notification with its small arrow). Or select some text and choose **Copy to PC** from the menu that comes up. There is a tile for the quick settings as well |
 
 The last one takes a tap because Android lets no app read what you copied unless it is the one in front. Phone Link on some phones can do without, because the maker of the phone has built it in.
 
