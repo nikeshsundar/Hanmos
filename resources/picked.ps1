@@ -156,6 +156,9 @@ function Set-Paste([string[]]$paths) {
   try {
     # It stays when Hanmos closes. Another program may be looking at the clipboard just now.
     [System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 100)
+    # Windows has a word to say to whoever puts something there. This script waits for
+    # its next line and would not hear it, and then File Explorer offers no Paste.
+    [System.Windows.Forms.Application]::DoEvents()
   } finally {
     if ($null -ne $picture) { $picture.Dispose() }
   }
