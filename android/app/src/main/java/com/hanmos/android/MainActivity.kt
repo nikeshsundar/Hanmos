@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.provider.MediaStore
 import android.text.TextUtils
+import android.util.Log
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -319,7 +320,7 @@ class MainActivity : Activity() {
 
     private fun joined(there: Pc) {
         // It was linked before, and would be there twice.
-        pc?.let { was -> if (was.pin == there.pin && was.phone != there.phone) thread { runCatching { Link(was.copy(host = there.host, line = there.line), wayTo(there.host, this)).bye() } } }
+        pc?.let { was -> if (was.pin == there.pin && was.phone != there.phone) sayBye(was.copy(host = there.host, line = there.line)) }
         remember(there)
         if (kept.photos() == "none") offerPhotos() else goOn()
     }
@@ -445,8 +446,26 @@ class MainActivity : Activity() {
         val was = pc ?: return look()
         remember(null)
         // The PC may not be there to hear it. Then it can be told there, see "Forget" in its menu.
-        thread { runCatching { Link(was, wayTo(was.host, this)).bye() } }
+        sayBye(was)
         look()
+    }
+
+    /** More than once if it gets lost: otherwise the PC keeps a phone in its list that is gone. */
+    private fun sayBye(to: Pc) {
+        val app = applicationContext
+        thread {
+            for (pause in longArrayOf(0, 1_000, 5_000)) {
+                Thread.sleep(pause)
+                try {
+                    return@thread Link(to, wayTo(to.host, app)).bye()
+                } catch (_: Refused) {
+                    // It has forgotten this phone already.
+                    return@thread
+                } catch (why: Exception) {
+                    Log.i("Hanmos", "No goodbye: $why")
+                }
+            }
+        }
     }
 
     // ---- Choosing ------------------------------------------------------------------------

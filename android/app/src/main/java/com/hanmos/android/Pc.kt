@@ -3,6 +3,7 @@ package com.hanmos.android
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -191,7 +192,9 @@ fun networkTo(host: String, context: Context): Network? {
     val about = context.getSystemService(ConnectivityManager::class.java)
     val there = InetAddress.getByName(host).address
     return about.allNetworks.firstOrNull { one ->
-        about.getLinkProperties(one)?.linkAddresses.orEmpty().any { sameNetwork(it.address.address, there, it.prefixLength) }
+        // Mobile data can have the same kind of addresses as a Wi-Fi at home, 10.0.0.1 and so on.
+        about.getNetworkCapabilities(one)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) != true &&
+            about.getLinkProperties(one)?.linkAddresses.orEmpty().any { sameNetwork(it.address.address, there, it.prefixLength) }
     }
 }
 
