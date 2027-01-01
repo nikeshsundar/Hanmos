@@ -99,6 +99,8 @@ class LinkService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Android may have been told only now that it may be shown, and it forgets the one from before.
+        if (ready) getSystemService(NotificationManager::class.java).notify(NOTE, note())
         line?.let { if (it.pc.key != kept.pc?.key) it.close() }
         tell()
         ring()
