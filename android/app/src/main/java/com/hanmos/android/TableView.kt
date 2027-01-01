@@ -52,7 +52,7 @@ class Print(val picture: Bitmap?, name: String, /** Of something copied. Empty: 
  * the phone's settings everything is simply where it ends up.
  */
 class TableView(context: Context, attributes: AttributeSet?) : View(context, attributes) {
-    enum class Shows { NOTHING, SCAN, SEARCH, PLACE, PRINTS, SENDING, SENT }
+    enum class Shows { NOTHING, SCAN, SEARCH, PC, PLACE, PRINTS, SENDING, SENT }
 
     /** One thing to look at, and for how long it has been there. */
     private class Scene(val shows: Shows, /** It was there already. */ val goesOn: Boolean = false) {
@@ -132,6 +132,18 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
     }
 
     private var sought = ""
+
+    /** What is on the PC's screen: nothing, a photo from here, or that all is well. */
+    enum class Screen { EMPTY, PHOTO, WELL }
+
+    fun pc(with: Screen) {
+        onScreen = with
+        level.snap(0f)
+        pcAway.snap(0f)
+        show(Shows.PC)
+    }
+
+    private var onScreen = Screen.EMPTY
 
     /** An empty place, waiting for something to be put there. */
     fun place() = show(Shows.PLACE)
@@ -233,6 +245,7 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
         opening != null || old != null || !scraps.none || !floor.rests(0.5f) -> true
         scene.shows == Shows.NOTHING -> false
         scene.shows == Shows.SENT -> scene.age < 2f
+        scene.shows == Shows.PC -> scene.age < 1f
         else -> true
     }
 
@@ -456,6 +469,7 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
         Shows.NOTHING -> {}
         Shows.SCAN -> drawScan(canvas, one)
         Shows.SEARCH -> drawSearch(canvas, one)
+        Shows.PC -> drawStandingPc(canvas, one)
         Shows.PLACE -> drawPlace(canvas, one)
         Shows.PRINTS -> drawPrints(canvas)
         Shows.SENDING -> drawSending(canvas, one)
@@ -869,7 +883,7 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
         val pc = pcBox()
         val (w, h) = pc.width() to pc.height()
         canvas.save()
-        canvas.translate(pc.centerX(), pc.centerY() + pcAway.at + if (one.shows == Shows.SENT) 0f else sin(one.age * 2.2f) * 3 * dp)
+        canvas.translate(pc.centerX(), pc.centerY() + pcAway.at + if (one.shows == Shows.SENT || one.shows == Shows.PC) 0f else sin(one.age * 2.2f) * 3 * dp)
         canvas.scale(pcSize.at, pcSize.at)
         // As in the icon: its shadow is a second one of it, lying below.
         canvas.save()
@@ -942,6 +956,56 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
             canvas.drawCircle(x + (i - 1) * 20 * dp, y - hop * 9 * dp, 5.5f * dp, fill)
         }
         pcSize.snap(1f)
+    }
+
+    private fun drawStandingPc(canvas: Canvas, one: Scene) {
+        val pc = pcBox()
+        // Read before it is drawn: that uses the same box.
+        val (x, y) = pc.centerX() to pc.centerY()
+        val (w, h) = pc.width() * 0.8f to pc.height() * 0.8f
+        pcSize.snap(0.8f)
+        drawPc(canvas, one, "")
+        pcSize.snap(1f)
+        canvas.save()
+        canvas.translate(x, y)
+        // It comes up a moment after the PC.
+        val up = if (still) 1f else ease(one.age, 0.1f, 0.45f)
+        when (onScreen) {
+            Screen.EMPTY -> {}
+            Screen.WELL -> {
+                line.color = sleeve
+                line.strokeWidth = w * 0.06f
+                path.rewind()
+                path.moveTo(-w * 0.13f, w * 0.01f)
+                path.lineTo(-w * 0.04f, w * 0.1f)
+                path.lineTo(w * 0.14f, -w * 0.09f)
+                canvas.scale(up, up)
+                canvas.drawPath(path, line)
+            }
+            Screen.PHOTO -> {
+                val (half, high) = w * 0.2f to w * 0.15f
+                // From below, and not before it is on the screen.
+                canvas.clipRect(-w * 0.455f, -h / 2 + w * 0.045f, w * 0.455f, h / 2 - w * 0.045f)
+                canvas.translate(0f, (1 - up) * h)
+                fill.color = white
+                canvas.drawRoundRect(-half, -high, half, high, w * 0.02f, w * 0.02f, fill)
+                canvas.clipRect(-half + w * 0.02f, -high + w * 0.02f, half - w * 0.02f, high - w * 0.02f)
+                fill.color = table
+                canvas.drawPaint(fill)
+                fill.color = sleeve
+                canvas.drawCircle(w * 0.07f, -w * 0.05f, w * 0.032f, fill)
+                fill.color = white
+                path.rewind()
+                path.moveTo(-w * 0.2f, w * 0.15f)
+                path.lineTo(-w * 0.07f, -w * 0.03f)
+                path.lineTo(w * 0.02f, w * 0.08f)
+                path.lineTo(w * 0.07f, w * 0.03f)
+                path.lineTo(w * 0.2f, w * 0.15f)
+                path.close()
+                canvas.drawPath(path, fill)
+            }
+        }
+        canvas.restore()
     }
 
     private fun drawSent(canvas: Canvas, one: Scene) {

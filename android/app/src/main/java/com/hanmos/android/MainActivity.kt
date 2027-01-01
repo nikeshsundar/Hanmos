@@ -1,5 +1,6 @@
 package com.hanmos.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
@@ -41,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var third: Button
     private lateinit var rows: LinearLayout
 
+    private lateinit var kept: Kept
     private var pc: Pc? = null
     private var chosen: List<Chosen> = emptyList()
     /** Said above the files that lie there, when there were more than fit. */
@@ -71,12 +73,13 @@ class MainActivity : Activity() {
         table.onArmed = ::armed
         table.header = findViewById(R.id.header)
         table.onPlaceTouched = { if (pc == null) scan() else choosePhotos() }
-        pcName.setOnClickListener { look() }
+        pcName.setOnClickListener { openAbout() }
 
         // Not when something was shared: that is wanted on the table, and at once.
         if (state == null && intent.action == Intent.ACTION_MAIN) open()
-        pc = remembered()
-        ready()
+        kept = Kept(this)
+        pc = kept.pc
+        if (kept.isOld) look(R.string.relink) else ready()
         // Opened again from the list of recent apps, it still carries what was shared the last time.
         if (state == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
     }
@@ -88,10 +91,24 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        check()
+        LinkService.changed = ::check
+        LinkService.run(this)
         if (looking) callOut()
     }
 
+    /** The PC may have moved, or forgotten this phone, and the other half of the app has noticed it first. */
+    private fun check() {
+        val known = kept.pc
+        if (known != pc && job == null) {
+            pc = known
+            if (known == null && !looking) return look(R.string.scan_forgotten)
+        }
+        if (about) drawAbout()
+    }
+
     override fun onStop() {
+        LinkService.changed = null
         search?.stop()
         super.onStop()
     }
@@ -138,6 +155,7 @@ class MainActivity : Activity() {
 
     private fun show(heading: Int, text: CharSequence, one: Press? = null, two: Press? = null, three: Press? = null) {
         looking = false
+        about = false
         search?.stop()
         rows.removeAllViews()
         rows.visibility = View.GONE
@@ -200,17 +218,10 @@ class MainActivity : Activity() {
 
     // ---- The PC ------------------------------------------------------------------------
 
-    private val kept get() = getSharedPreferences("pc", Context.MODE_PRIVATE)
-
-    private fun remembered(): Pc? {
-        val address = kept.getString("address", null) ?: return null
-        val key = kept.getString("key", null) ?: return null
-        return Pc(address, key, kept.getString("name", null).orEmpty())
-    }
-
     private fun remember(one: Pc?) {
         pc = one
-        kept.edit().clear().apply { if (one != null) putString("address", one.address).putString("key", one.key).putString("name", one.name) }.apply()
+        kept.pc = one
+        LinkService.run(this)
     }
 
     /** On the page that looks for a PC. */
@@ -242,7 +253,7 @@ class MainActivity : Activity() {
     private fun callOut() {
         search?.stop()
         lateinit var mine: Search
-        mine = Search({ roads(this) }, pc?.key.orEmpty()) { one -> runOnUiThread { if (looking && search === mine) heard(one) } }
+        mine = Search({ roads(this) }) { one -> runOnUiThread { if (looking && search === mine) heard(one) } }
         search = mine
         thread { mine.run() }
     }
@@ -271,8 +282,9 @@ class MainActivity : Activity() {
 
     /** Knocks. Somebody at the PC says yes once, and never has to again. */
     private fun connect(to: Found) {
-        pc?.let { if (to.mine) return joined(it.copy(address = to.address, name = to.name)) }
-        val link = Link(Pc(to.address, ""), wayTo(to.address.substringBefore(':'), this))
+        if (to.line == 0) return look(R.string.scan_old)
+        // Not with what it says its certificate is. The one it shows is what counts, and the number says whether it is the right one.
+        val link = Link(Pc(to.host, to.line, ""), wayTo(to.host, this))
         job = link
         table.search()
         val stop = Press(R.string.cancel_button) { link.stop() }
@@ -293,6 +305,7 @@ class MainActivity : Activity() {
                 answer.onSuccess(::joined).onFailure {
                     look(when {
                         link.stopped -> 0
+                        it is Broken -> R.string.broken
                         it !is Refused -> R.string.scan_lost
                         it.status == 403 -> R.string.knock_no
                         it.status == 410 -> R.string.knock_late
@@ -305,27 +318,19 @@ class MainActivity : Activity() {
     }
 
     private fun joined(there: Pc) {
+        // It was linked before, and would be there twice.
+        pc?.let { was -> if (was.pin == there.pin && was.phone != there.phone) thread { runCatching { Link(was.copy(host = there.host, line = there.line), wayTo(there.host, this)).bye() } } }
         remember(there)
+        if (kept.photos() == "none") offerPhotos() else goOn()
+    }
+
+    private fun goOn() {
         // What was shared, or was lying there when the PC had moved, is still wanted.
         when {
             waiting.isNotEmpty() || waitingText != null -> takeWaiting()
             chosen.isNotEmpty() -> layAgain()
             else -> ready()
         }
-    }
-
-    /** The PC does not answer where it used to be. The Wi-Fi gives out new addresses now and then. */
-    private fun findAgain(lost: Pc, link: Link): Pc? {
-        var there: Pc? = null
-        lateinit var search: Search
-        search = Search({ roads(this) }, lost.key) {
-            if (it.mine) {
-                there = lost.copy(address = it.address)
-                search.stop()
-            }
-        }
-        search.run(FIND_MS) { !link.stopped }
-        return there
     }
 
     /** Not with the library's own helper: that one needs yet another library just to be loaded. */
@@ -339,22 +344,109 @@ class MainActivity : Activity() {
         startActivityForResult(scanner, SCAN)
     }
 
+    /** The code only says where the PC is. From there on it is the same as pressing Connect. */
     private fun scanned(code: String) {
-        val found = Pc.from(code) ?: return look(R.string.scan_other)
+        val place = Pc.placeIn(code) ?: return look(R.string.scan_other)
         table.search()
         show(R.string.joining_title, "")
         thread {
-            val answer = runCatching { Link(found, wayTo(found.host, this)).pair() }
+            val line = runCatching { lineAt(place, this) }
             runOnUiThread {
-                answer.onSuccess(::joined).onFailure {
-                    look(when (it) {
-                        is Refused -> R.string.scan_forgotten
-                        is TooOld -> R.string.scan_old
-                        else -> R.string.scan_lost
-                    })
-                }
+                if (isDestroyed) return@runOnUiThread
+                line.onSuccess { connect(Found("", place.first, place.first, it, "")) }.onFailure { look(if (it is TooOld) R.string.scan_old else R.string.scan_lost) }
             }
         }
+    }
+
+    // ---- What the PC may have ----------------------------------------------------------------
+
+    /** Asked once, after connecting. */
+    private fun offerPhotos() {
+        table.pc(TableView.Screen.PHOTO)
+        show(R.string.photos_title, getString(R.string.photos_lead, pc?.name.orEmpty()), Press(R.string.photos_yes) { allowPhotos() }, Press(R.string.photos_no) {
+            // The notification says that the phone stays connected, and has the button for what was copied.
+            if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTE)
+            goOn()
+        })
+    }
+
+    private fun allowPhotos() {
+        kept.showsPhotos = true
+        val note = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        asked = SystemClock.uptimeMillis()
+        requestPermissions(Kept.photoPermissions() + note, ASK_PHOTOS)
+    }
+    private var asked = 0L
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        LinkService.run(this)
+        if (code != ASK_PHOTOS) return
+        if (kept.allowed() == "none") {
+            kept.showsPhotos = false
+            // No dialog came up: Android has been told no twice, and does not ask again.
+            if (SystemClock.uptimeMillis() - asked < 400 && !shouldShowRequestPermissionRationale(permissions.firstOrNull().orEmpty())) {
+                Toast.makeText(this, R.string.photos_settings, Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+        }
+        if (about) openAbout() else goOn()
+    }
+
+    /** On the page about the PC. */
+    private var about = false
+
+    private fun openAbout() {
+        if (pc == null) return look()
+        drawAbout()
+    }
+
+    private fun drawAbout() {
+        val text = if (!kept.stays) R.string.about_off else if (LinkService.now == LinkService.State.ON) R.string.about_on else R.string.about_away
+        show(R.string.app_name, getString(text), Press(R.string.done_button) { if (chosen.isEmpty()) ready() else layAgain() }, Press(R.string.leave_button, ::leave))
+        title.text = pc?.name.orEmpty()
+        about = true
+        table.pc(if (kept.stays && LinkService.now == LinkService.State.ON) TableView.Screen.WELL else TableView.Screen.EMPTY)
+        val photos = kept.photos()
+        row(getString(when (photos) { "all" -> R.string.row_photos_all; "some" -> R.string.row_photos_some; else -> R.string.row_photos_none }), photos != "none") {
+            if (photos != "none") kept.showsPhotos = false
+            else if (kept.allowed() == "none") return@row allowPhotos()
+            else kept.showsPhotos = true
+            turned()
+        }
+        row(getString(if (kept.takesCopies) R.string.row_clip_on else R.string.row_clip_off), kept.takesCopies) {
+            kept.takesCopies = !kept.takesCopies
+            turned()
+        }
+        row(getString(if (kept.stays) R.string.row_stays_on else R.string.row_stays_off), kept.stays) {
+            kept.stays = !kept.stays
+            turned()
+        }
+    }
+
+    private fun turned() {
+        LinkService.run(this)
+        drawAbout()
+    }
+
+    private fun row(text: String, on: Boolean, does: () -> Unit) {
+        val dp = resources.displayMetrics.density
+        val button = Button(this, null, 0, if (on) R.style.Press else R.style.Press_Quiet).apply {
+            this.text = text
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setOnClickListener { does() }
+        }
+        rows.visibility = View.VISIBLE
+        rows.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (10 * dp).toInt() })
+    }
+
+    private fun leave() {
+        val was = pc ?: return look()
+        remember(null)
+        // The PC may not be there to hear it. Then it can be told there, see "Forget" in its menu.
+        thread { runCatching { Link(was, wayTo(was.host, this)).bye() } }
+        look()
     }
 
     // ---- Choosing ------------------------------------------------------------------------
@@ -452,7 +544,7 @@ class MainActivity : Activity() {
     /** Android only lets an app look at what was copied while it is in front. */
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has)
-        if (has && pc != null && job == null && !coming && !looking && chosen.isEmpty()) paste(asked = false)
+        if (has && pc != null && job == null && !coming && !looking && !about && title.text != getString(R.string.photos_title) && chosen.isEmpty()) paste(asked = false)
     }
 
     /** Lays what was copied on the table. Not [asked] for: only if it is news, and not a password. */
@@ -462,15 +554,12 @@ class MainActivity : Activity() {
         val about = board.primaryClipDescription
         val secret = about?.extras?.getBoolean(SENSITIVE) == true
         val now = System.currentTimeMillis()
-        if (!asked && (about == null || secret || !isNews(about.timestamp, kept.getLong("copied", 0), now))) return
-        if (about != null) kept.edit().putLong("copied", about.timestamp).apply()
-        val clip = if (about == null) null else board.primaryClip
-        val all = clip?.let { (0 until it.itemCount).map(it::getItemAt) }.orEmpty()
-        val uris = all.mapNotNull { it.uri }.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
-        val text = all.firstNotNullOfOrNull { one -> (one.text ?: one.uri?.toString())?.toString()?.takeIf { it.isNotBlank() } }
+        if (!asked && (about == null || secret || about.label == LinkService.OURS || !isNews(about.timestamp, kept.copied, now))) return
+        if (about != null) kept.copied = about.timestamp
+        val copied = if (about == null) null else Copied.here(this)
         when {
-            uris.isNotEmpty() -> take(uris)
-            text != null -> take(text, secret)
+            copied?.text != null -> take(copied.text, secret)
+            copied != null -> take(copied.uris)
             asked -> Toast.makeText(this, R.string.nothing_copied, Toast.LENGTH_LONG).show()
             else -> return
         }
@@ -522,7 +611,7 @@ class MainActivity : Activity() {
                     link.hello()
                 } catch (why: IOException) {
                     // Also if it was a no: another PC may live at that address now.
-                    val there = (if (link.stopped) null else findAgain(to, link)) ?: throw why
+                    val there = (if (link.stopped) null else findAgain(to, this) { !link.stopped }) ?: throw why
                     link.moveTo(there, wayTo(there.host, this))
                     link.hello()
                 }
@@ -608,7 +697,8 @@ class MainActivity : Activity() {
         const val SCAN = 2
         const val LEAVE_MS = 800L
         const val NOBODY_MS = 6000L
-        const val FIND_MS = 2800L
+        const val ASK_PHOTOS = 1
+        const val ASK_NOTE = 2
         /** Set by password managers. The name is only there from Android 13 on, and the mark works before. */
         const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
     }

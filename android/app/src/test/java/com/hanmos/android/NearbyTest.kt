@@ -6,34 +6,27 @@ import java.net.InetAddress
 import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NearbyTest {
-    private val key = "the-key-in-the-qr-code-1"
     private val ask = "abcdefghijklmnopqrst"
-    /** The same as in tests/connect.test.ts. */
-    private val proof = "RmISp_CtWHit5CMqwf1cgwUNfITeY-lnQ2rWKLOuyYI"
+    private val pin = "p".repeat(43)
     private fun answer(change: JSONObject.() -> Unit = {}) =
-        JSONObject().put("hanmos", 1).put("id", "a1").put("pc", "MY-PC").put("port", 4747).put("ask", ask).put("proof", proof).apply(change).toString()
+        JSONObject().put("hanmos", 1).put("id", "a1").put("pc", "MY-PC").put("port", 4747).put("line", 4748).put("pin", pin).put("ask", ask).apply(change).toString()
 
-    @Test fun `hears a PC, and knows its own`() {
-        assertEquals(Found("a1", "MY-PC", "192.168.1.20:4747", mine = true), heardFrom(answer(), "192.168.1.20", ask, key))
-        assertEquals(Found("a1", "MY-PC", "192.168.1.20:4747", mine = false), heardFrom(answer(), "192.168.1.20", ask))
+    @Test fun `hears a PC`() {
+        assertEquals(Found("a1", "MY-PC", "192.168.1.20", 4748, pin), heardFrom(answer(), "192.168.1.20", ask))
     }
 
-    @Test fun `is not fooled by one that only says so`() {
-        assertFalse(heardFrom(answer(), "192.168.1.66", ask, key)!!.mine)
-        assertFalse(heardFrom(answer { put("port", 80) }, "192.168.1.20", ask, key)!!.mine)
-        assertFalse(heardFrom(answer { remove("proof") }, "192.168.1.20", ask, key)!!.mine)
-        assertFalse(heardFrom(answer(), "192.168.1.20", ask, "another-key-another-key1")!!.mine)
+    @Test fun `knows one that is too old to have a line`() {
+        for (old in listOf(answer { remove("line"); remove("pin") }, answer { put("line", 0) }, answer { put("line", 70000) })) assertEquals(0, heardFrom(old, "192.168.1.20", ask)!!.line)
     }
 
     @Test fun `does not listen to anything else`() {
-        for (said in listOf("", "hello", "[]", "{}", answer { put("hanmos", 2) }, answer { put("ask", "from yesterday") }, answer { put("port", 0) }, answer { put("port", 70000) })) {
-            assertNull(said, heardFrom(said, "192.168.1.20", ask, key))
+        for (said in listOf("", "hello", "[]", "{}", answer { put("hanmos", 2) }, answer { put("ask", "from yesterday") })) {
+            assertNull(said, heardFrom(said, "192.168.1.20", ask))
         }
         assertEquals("192.168.1.20", heardFrom(answer { put("pc", " \n ") }, "192.168.1.20", ask)!!.name)
         assertEquals("ab", heardFrom(answer { put("pc", "a\nb") }, "192.168.1.20", ask)!!.name)

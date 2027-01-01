@@ -12,29 +12,34 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.concurrent.thread
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
-/** The PC at the other end: where it is, the secret that lets this phone in, and what it calls itself. */
-data class Pc(val address: String, val key: String, val name: String = "") {
-    val host get() = address.substringBefore(':')
-
+/** The PC at the other end: where it is, the certificate it is known by, and what lets this phone in there. */
+data class Pc(val host: String, val line: Int, val pin: String, /** What the PC calls this phone. */ val phone: String = "", val key: String = "", val name: String = "") {
     companion object {
-        private val KEY = Regex("""[\w-]{22,64}""")
+        private val KEY = Regex("""[\w-]{43}""")
 
         fun isKey(text: String) = KEY.matches(text)
 
         private val CODE = Regex("""http://(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})/#([\w-]{22,64})""")
 
-        /** What the QR code says, see showCode in src/main/index.ts. Null: some other code. */
-        fun from(code: String): Pc? = CODE.matchEntire(code.trim())?.destructured?.let { (host, port, key) -> Pc("$host:$port", key) }
+        /**
+         * Where the QR code leads, see showCode in src/main/index.ts. The key in it
+         * is for the page in a browser. This app gets one of its own. Null: some other code.
+         */
+        fun placeIn(code: String): Pair<String, Int>? = CODE.matchEntire(code.trim())?.destructured?.let { (host, port) -> host to port.toInt() }
     }
 }
 
 /** The PC heard it and said no. */
 class Refused(val status: Int) : IOException("The PC said $status")
 
-/** A Hanmos from before there was an app. It would pair, and then not know what a swipe is. */
-class TooOld : IOException("The PC did not say its name")
+/** A Hanmos from before the line was encrypted. */
+class TooOld : IOException("The PC has no line for this app")
+
+/** It said one thing before and another after. Somebody is trying something. */
+class Broken : IOException("The PC did not keep its promise")
 
 /** This phone has asked to be let in. The number stands on both, so nobody lets in another one. */
 class Knock(val id: String, val number: Int)
@@ -43,8 +48,8 @@ class Knock(val id: String, val number: Int)
 private const val STUCK_MS = 25_000L
 
 /**
- * One conversation with the PC. It is the same small web server that the page
- * talks to (src/main/link.ts), over the Wi-Fi both are on.
+ * One conversation with the PC (src/main/line.ts), over the Wi-Fi both are on.
+ * It is encrypted, and only ever with the PC this phone knows.
  *
  * Everything here waits, so none of it may run on the main thread. Only [stop]
  * and [isStuck] may be called from anywhere.
@@ -52,6 +57,7 @@ private const val STUCK_MS = 25_000L
 class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
     @Volatile private var line: HttpURLConnection? = null
     @Volatile private var movedAt = 0L
+    private var guard = Pinned.to(pc.pin)
     @Volatile var stopped = false
         private set
 
@@ -64,22 +70,21 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
     /** Sending has no time limit of its own: with the Wi-Fi gone it would wait for a quarter of an hour. */
     fun isStuck(now: Long): Boolean = movedAt != 0L && now - movedAt > STUCK_MS
 
-    /** Shows the key. The answer is the PC's own name. */
-    fun pair(): Pc {
-        val answer = ask("POST", "/pair") { write(it, JSONObject().put("key", pc.key).put("app", true)) }
-        if (!answer.has("pc")) throw TooOld()
-        return pc.copy(name = answer.getString("pc"))
+    /** Asks to be let in, without a key. [me]: what the PC shows. Both sides say their half of the number, see src/main/knock.ts. */
+    fun knock(me: String): Knock {
+        val first = ask("POST", "/link") { write(it, JSONObject().put("name", me)) }
+        val mine = newNonce()
+        val theirs = ask("POST", "/link/${first.getString("id")}") { write(it, JSONObject().put("nonce", mine)) }.getString("nonce")
+        if (promiseOf(theirs) != first.getString("promise")) throw Broken()
+        return Knock(first.getString("id"), numberOf(guard.pin, mine, theirs))
     }
-
-    /** Asks to be let in, without a key. [me]: what the PC shows. */
-    fun knock(me: String): Knock = ask("POST", "/knock") { write(it, JSONObject().put("name", me)) }.let { Knock(it.getString("id"), it.getInt("number")) }
 
     /** Waits for somebody at the PC to say yes. The answer comes with the key. */
     fun waitFor(knock: Knock): Pc {
         var lost = 0
         while (true) {
             val answer = try {
-                ask("GET", "/knock/${knock.id}", 25_000)
+                ask("GET", "/link/${knock.id}", 25_000)
             } catch (why: IOException) {
                 // The yes may have been said and got lost on the way.
                 if (why is Refused || stopped || ++lost > 3) throw why
@@ -87,7 +92,7 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
                 continue
             }
             val key = answer.optString("key")
-            if (Pc.isKey(key)) return pc.copy(key = key, name = answer.optString("pc"))
+            if (Pc.isKey(key)) return pc.copy(pin = guard.pin, phone = answer.getString("phone"), key = key, name = answer.optString("pc"))
         }
     }
 
@@ -95,15 +100,18 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
     fun moveTo(there: Pc, way: (URL) -> HttpURLConnection) {
         pc = there
         open = way
+        guard = Pinned.to(there.pin)
     }
 
     /** Is it there, and does it still know this phone? Better to hear so before a long video than after. */
     fun hello(): Pc = pc.copy(name = ask("GET", "/hello").optString("pc"))
 
+    /** It will not come back. The PC can forget its key. */
+    fun bye() { ask("POST", "/bye") }
+
     /** Sends one file up, where it waits. Answers what the PC calls it. */
     fun send(name: String, from: InputStream, text: Boolean = false, moved: (Long) -> Unit): String {
-        // A Hanmos from before 0.2 looks at the name only, and saves the text as a file.
-        val path = "/send?name=" + URLEncoder.encode(if (text) "$name.txt" else name, "UTF-8").replace("+", "%20") + if (text) "&text" else ""
+        val path = "/send?name=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20") + if (text) "&text" else ""
         try {
             return ask("PUT", path) { line ->
                 // In pieces, not so many bytes: what a gallery says about the size of a photo is not always true.
@@ -143,7 +151,7 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
     }
 
     private fun ask(method: String, path: String, wait: Int = 20_000, say: (HttpURLConnection) -> Unit = {}): JSONObject {
-        val line = open(URL("http://${pc.address}$path"))
+        val line = guard.guard(open(URL("https://${pc.host}:${pc.line}$path")))
         this.line = line
         try {
             if (stopped) throw IOException("Stopped")
@@ -152,7 +160,7 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
             line.readTimeout = wait
             line.useCaches = false
             line.instanceFollowRedirects = false
-            line.setRequestProperty("Cookie", "hanmos=${pc.key}")
+            if (pc.key.isNotEmpty()) line.setRequestProperty("Authorization", "Hanmos ${pc.phone}.${pc.key}")
             say(line)
             val status = line.responseCode
             if (status != 200) throw Refused(status)
@@ -173,14 +181,34 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
  * on is asked for by name. Without one, this phone is the hotspot itself, and
  * the usual way is right.
  */
-@Suppress("DEPRECATION")
 fun wayTo(host: String, context: Context): (URL) -> HttpURLConnection {
+    val near = networkTo(host, context)
+    return { url -> (near?.openConnection(url, Proxy.NO_PROXY) ?: url.openConnection(Proxy.NO_PROXY)) as HttpURLConnection }
+}
+
+@Suppress("DEPRECATION")
+fun networkTo(host: String, context: Context): Network? {
     val about = context.getSystemService(ConnectivityManager::class.java)
     val there = InetAddress.getByName(host).address
-    val near: Network? = about.allNetworks.firstOrNull { one ->
+    return about.allNetworks.firstOrNull { one ->
         about.getLinkProperties(one)?.linkAddresses.orEmpty().any { sameNetwork(it.address.address, there, it.prefixLength) }
     }
-    return { url -> (near?.openConnection(url, Proxy.NO_PROXY) ?: url.openConnection(Proxy.NO_PROXY)) as HttpURLConnection }
+}
+
+/** Where the encrypted line is at the PC whose code was scanned. The only thing ever asked without encryption. */
+fun lineAt(place: Pair<String, Int>, context: Context): Int {
+    val (host, port) = place
+    val one = wayTo(host, context)(URL("http://$host:$port/line"))
+    one.connectTimeout = 6_000
+    one.readTimeout = 6_000
+    one.instanceFollowRedirects = false
+    try {
+        if (one.responseCode != 200) throw TooOld()
+        val line = try { JSONObject(one.inputStream.use { it.readBytes() }.decodeToString()).optInt("line") } catch (_: JSONException) { 0 }
+        return if (line in 1..65535) line else throw TooOld()
+    } finally {
+        one.disconnect()
+    }
 }
 
 /** Whether two addresses begin with the same [bits] bits. */

@@ -26,14 +26,11 @@ class WordsTest {
 class PcTest {
     private val key = "abcdefghijklmnopqrstuvwx"
 
-    @Test fun `reads the code the PC shows`() {
-        assertEquals(Pc("192.168.1.20:4747", key), Pc.from("http://192.168.1.20:4747/#$key"))
-        assertEquals("192.168.1.20", Pc.from(" http://192.168.1.20:4747/#$key\n")!!.host)
-    }
-
-    @Test fun `does not take any other code for one`() {
-        for (code in listOf("", "https://example.com", "http://192.168.1.20:4747/", "http://192.168.1.20:4747/#short", "http://evil.example:4747/#$key", "http://192.168.1.20:4747/x#$key", "WIFI:S:home;;")) {
-            assertNull(code, Pc.from(code))
+    @Test fun `reads the code of a PC and nothing else`() {
+        val key = "abcdefghijklmnopqrstuvwx"
+        assertEquals("192.168.1.20" to 4747, Pc.placeIn(" http://192.168.1.20:4747/#$key\n"))
+        for (other in listOf("", "https://example.com", "http://192.168.1.20:4747/", "http://example.com:4747/#$key", "https://192.168.1.20:4747/#$key", "http://192.168.1.20:4747/#short", "http://192.168.1.20:4747/#$key extra")) {
+            assertNull(other, Pc.placeIn(other))
         }
     }
 

@@ -4,9 +4,21 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- To stay on the line to the PC: see LinkService. The second one only says that it is about a device on the network. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- To show the photos on the PC, if somebody says yes to that. Reading only. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Plain http: a home PC has no certificate. See "What it sees and what it sends" in the README.
+    <!-- Plain http: only to ask a PC whose code was scanned where its encrypted line is, see lineAt in Pc.kt.
          No backup: it would carry the key to the PC off this phone. -->
     <application
         android:allowBackup="false"
@@ -37,6 +49,53 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- "Copy to PC" in the menu over a selected text, in the notification and among the quick settings. -->
+        <activity
+            android:name=".CopyActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/copy_to_pc"
+            android:taskAffinity=""
+            android:theme="@style/Hanmos.Unseen">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".CopyTile"
+            android:exported="true"
+            android:icon="@drawable/mark_plain"
+            android:label="@string/copy_to_pc"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".LinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <receiver
+            android:name=".Started"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.copied"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/copied" />
+        </provider>
 
         <!-- The scanner lies on its side unless it is told otherwise. -->
         <activity

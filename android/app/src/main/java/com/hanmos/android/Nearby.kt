@@ -10,15 +10,14 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
-import java.security.SecureRandom
-import java.util.Base64
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import org.json.JSONException
 import org.json.JSONObject
 
-/** A PC with Hanmos on it that has answered. [mine]: it knows this phone already, and has proved it. */
-data class Found(val id: String, val name: String, val address: String, val mine: Boolean = false)
+/**
+ * A PC with Hanmos on it that has answered. [line]: 0 if it is too old to have one.
+ * [pin]: what it says its certificate is. Anybody can say that, but the line itself has to show it.
+ */
+data class Found(val id: String, val name: String, val host: String, val line: Int, val pin: String)
 
 /** One network this phone is on: where everybody on it hears a call, and how to get a line there. */
 class Road(val everybody: InetAddress, val tie: (DatagramSocket) -> Unit = {})
@@ -29,29 +28,22 @@ private const val PORT = 4747
 private const val AGAIN_MS = 900L
 
 /** What a PC answers, if it did answer [ask] and came [from] there. The other half is answerTo in src/main/beacon.ts. */
-fun heardFrom(said: String, from: String, ask: String, key: String = ""): Found? {
+fun heardFrom(said: String, from: String, ask: String): Found? {
     val answer = try { JSONObject(said) } catch (_: JSONException) { return null }
-    val port = answer.optInt("port")
-    if (answer.optInt("hanmos") != 1 || answer.optString("ask") != ask || port !in 1..65535) return null
-    val address = "$from:$port"
+    if (answer.optInt("hanmos") != 1 || answer.optString("ask") != ask) return null
     val name = answer.optString("pc").filterNot { it.isISOControl() }.trim().take(40).ifEmpty { from }
-    return Found(answer.optString("id"), name, address, key.isNotEmpty() && answer.optString("proof") == proof(key, "$ask $address"))
+    return Found(answer.optString("id"), name, from, answer.optInt("line").takeIf { it in 1..65535 } ?: 0, answer.optString("pin"))
 }
 
-private fun proof(key: String, of: String): String {
-    val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key.toByteArray(), "HmacSHA256")) }
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(of.toByteArray()))
-}
-
-/** Calls out on the Wi-Fi: is there a Hanmos here? With a [key], also: is it mine? */
-class Search(private val roads: () -> List<Road>, private val key: String = "", private val port: Int = PORT, private val heard: (Found) -> Unit) {
+/** Calls out on the Wi-Fi: is there a Hanmos here? */
+class Search(private val roads: () -> List<Road>, private val port: Int = PORT, private val heard: (Found) -> Unit) {
     @Volatile private var stopped = false
     fun stop() { stopped = true }
 
     /** Goes on until it is stopped, or for this long. Not on the main thread. */
     fun run(forMs: Long = Long.MAX_VALUE / 2_000_000, goOn: () -> Boolean = { true }) {
         // Whoever answers has to say this too. It cannot be an answer from yesterday.
-        val ask = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(18).also(SecureRandom()::nextBytes))
+        val ask = newNonce()
         val call = JSONObject().put("hanmos", 1).put("ask", ask).toString().toByteArray()
         val end = now() + forMs
         while (!stopped && goOn() && now() < end) {
@@ -94,7 +86,7 @@ class Search(private val roads: () -> List<Road>, private val key: String = "", 
             Thread.sleep(50)
             return null
         }
-        return heardFrom(String(room.data, 0, room.length), room.address.hostAddress.orEmpty(), ask, key)
+        return heardFrom(String(room.data, 0, room.length), room.address.hostAddress.orEmpty(), ask)
     }
 }
 
@@ -116,3 +108,18 @@ fun roads(context: Context): List<Road> {
             Road(one.broadcast) { near?.bindSocket(it) }
         }
 }
+
+/** [lost] does not answer where it used to be. The Wi-Fi gives out new addresses now and then. */
+fun findAgain(lost: Pc, context: Context, goOn: () -> Boolean): Pc? {
+    var there: Pc? = null
+    lateinit var search: Search
+    search = Search({ roads(context) }) {
+        if (it.pin == lost.pin && it.line != 0) {
+            there = lost.copy(host = it.host, line = it.line)
+            search.stop()
+        }
+    }
+    search.run(FIND_MS, goOn)
+    return there
+}
+private const val FIND_MS = 2800L

@@ -17,9 +17,11 @@
     <string name="scan_button">Scan the code</string>
     <string name="scan_prompt">Point it at the code on your PC</string>
     <string name="scan_other">That is not a code from Hanmos. Choose “Connect a phone” on your PC and scan the one it shows.</string>
-    <string name="scan_old">Hanmos on your PC is older than this app. Update it there, then scan the code again.</string>
+    <string name="scan_old">Hanmos on your PC is older than this app. Update it there, then connect again.</string>
     <string name="scan_forgotten">Your PC does not know this phone any more. Connect again.</string>
     <string name="scan_lost">Your PC did not answer. Both must be on the same Wi-Fi, and Windows must let Hanmos use the network.</string>
+    <string name="relink">Connect once more. From now on everything between your phone and your PC is encrypted.</string>
+    <string name="broken">Something between your phone and your PC is not right. Use a Wi-Fi you trust, and try again.</string>
     <string name="joining_title">Finding your PC</string>
 
     <string name="ready_title">Send something to your PC</string>
@@ -30,7 +32,36 @@
     <string name="copied_text">The text you copied</string>
     <string name="copied_link">The link you copied</string>
     <string name="nothing_copied">There is nothing to paste. Copy something first.</string>
-    <string name="pc_button">Connected to %1$s. Connect to another PC.</string>
+    <string name="pc_button">%1$s. What it may see and do.</string>
+
+
+    <string name="photos_title">Show your photos on the PC?</string>
+    <string name="photos_lead">%1$s can look at them and save them. It can never change or delete any.</string>
+    <string name="photos_yes">Show them</string>
+    <string name="photos_no">Not now</string>
+    <string name="photos_settings">Android does not allow it any more by itself. Turn on Photos for Hanmos in the settings.</string>
+
+    <string name="about_on">Connected.</string>
+    <string name="about_away">Not reached right now. It needs the same Wi-Fi, with Hanmos running.</string>
+    <string name="about_off">Only connected while you send something. Photos and the clipboard need more than that.</string>
+    <string name="row_photos_all">Photos on the PC: on</string>
+    <string name="row_photos_some">Photos on the PC: some</string>
+    <string name="row_photos_none">Photos on the PC: off</string>
+    <string name="row_clip_on">Clipboard from the PC: on</string>
+    <string name="row_clip_off">Clipboard from the PC: off</string>
+    <string name="row_stays_on">Stay connected: on</string>
+    <string name="row_stays_off">Stay connected: off</string>
+    <string name="leave_button">Disconnect</string>
+
+    <string name="channel">Connection to your PC</string>
+    <string name="note_on">Connected to %1$s</string>
+    <string name="note_away">Waiting for %1$s</string>
+    <string name="note_copied">Send what I copied</string>
+    <string name="copy_to_pc">Copy to PC</string>
+    <string name="copy_done">On %1$s. Ctrl+V pastes it.</string>
+    <string name="copy_on_its_way">On its way to your PC</string>
+    <string name="copy_lost">Your PC did not answer. Is it on the same Wi-Fi?</string>
+    <string name="copy_nobody">Connect to your PC first.</string>
 
     <string name="lying_title">Swipe up to send</string>
     <string name="armed_title">Let go to send</string>
