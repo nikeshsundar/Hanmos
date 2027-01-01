@@ -7,7 +7,7 @@
 **Close your fist at the webcam and the file is in your hand. Touch your phone and it is there.**<br>
 No cable, no cloud, no account, nothing to install on the phone.
 
-**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[copy and paste](#copy-here-paste-there)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
+**[watch](#watch-the-pc-version)** &nbsp;·&nbsp; **[get it](#get-it)** &nbsp;·&nbsp; **[PC to phone](#pc-to-phone)** &nbsp;·&nbsp; **[phone to PC](#phone-to-pc)** &nbsp;·&nbsp; **[copy and paste](#copy-here-paste-there)** &nbsp;·&nbsp; **[Android app](#the-android-app)** &nbsp;·&nbsp; **[your photos on the PC](#your-phone-on-your-pc)** &nbsp;·&nbsp; **[how it works](#how-it-works)** &nbsp;·&nbsp; **[privacy](#what-it-sees-and-what-it-sends)** &nbsp;·&nbsp; **[help](#if-something-is-wrong)**
 
 ![Free](https://img.shields.io/badge/price-%240-2443d6?style=flat-square&labelColor=14182b)
 ![Windows 10 and 11](https://img.shields.io/badge/windows-10%20%2F%2011-2443d6?style=flat-square&labelColor=14182b)
@@ -93,7 +93,7 @@ Nobody needs it, but from an Android phone it is the quickest way: **swipe somet
 
 </div>
 
-**[Get the APK](android/Hanmos-0.3.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
+**[Get the APK](android/Hanmos-0.4.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
 
 1. **Press Connect.** The app looks around on your Wi-Fi and shows your PC. Your PC then asks if that is your phone, and both show the same number. Press **Connect** there too. That is once and for all.
 2. **Copy something** in any app, a text, a link or a picture, and open Hanmos. It is already lying there. Or choose photos or files, or press *Share* in another app and pick Hanmos.
@@ -103,7 +103,25 @@ It only offers what you copied in the last two minutes, and nothing leaves the p
 
 If your PC does not turn up, press **Scan the code** instead. It is the same code as for the page: right-click the icon by the clock, *Connect a phone…* When the Wi-Fi gives your PC a new address, the app finds it again by itself.
 
-It needs Android 9 or newer and a Hanmos on the PC that is as new as the app, and it only sends. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there: Android cuts the line of an app you have left.
+It needs Android 9 or newer and a Hanmos on the PC that is as new as the app. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there.
+
+**Coming from version 0.3?** Update both, then press Connect once more. The app and the PC now talk over an encrypted line, and that needs new keys.
+
+### Your phone on your PC
+
+Once connected, the two stay connected. You do not have to open the app again, not even after restarting the phone.
+
+| | What you do |
+| --- | --- |
+| **Look through the phone's photos on the PC** | Right-click the icon by the clock, *Photos on my phone…* Click one to see it large. Save it, or tick several: they land in Downloads, and <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes them |
+| **Copy on the PC, paste on the phone** | Nothing. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> on the PC and paste on the phone. Texts, links and pictures |
+| **Copy on the phone, paste on the PC** | One tap. Copy it, pull down the notifications and press **Send what I copied**. Or select some text and choose **Copy to PC** from the menu that comes up. There is a tile for the quick settings as well |
+
+The last one takes a tap because Android lets no app read what you copied unless it is the one in front. Phone Link on some phones can do without, because the maker of the phone has built it in.
+
+- **The app asks before it shows your photos,** and Android asks as well. You can also choose single ones. The PC can look at them and save them. It can never change or delete any.
+- **Press the PC's name** at the top of the app to turn off the photos, the clipboard or the whole connection, or to disconnect. On the PC, the icon by the clock has *What I copy here can be pasted on my phone* and *Forget all phones*.
+- **It is easy on the battery.** With the screen off the app does nothing at all until the PC wants something: no timers, and no asking whether the PC is still there. Some phones, such as those by Xiaomi, Oppo, Vivo or Samsung, stop it all the same. Then allow Hanmos to run in the background in the phone's battery settings.
 
 To build it yourself you need JDK 17 or newer and the Android SDK, which [Android Studio](https://developer.android.com/studio) brings along. Turn on USB debugging on the phone, plug it in, and:
 
@@ -135,11 +153,13 @@ flowchart LR
 - **Camera pictures never leave the window that looks at them.** They are not saved. Only your skin colour, and whether it is your left or right hand, goes to your phone so it can show the same hand. Both are forgotten when Hanmos closes.
 - **The hand tracker cannot phone home.** It is Google's MediaPipe, running on your PC. It tries to send usage reports to Google, and Hanmos blocks that.
 - **A phone needs a key.** It gets it from the QR code, or when you press **Connect** at the PC. Even then it can only fetch what a hand has dropped on it. It cannot look through your files.
-- **Everybody on your Wi-Fi can see that Hanmos is there,** and what your PC is called. They can also ask to connect. Then the PC shows the name of the phone and a number, and nothing happens unless you press **Connect**. Check that your phone shows the same number.
-- **What you copy is not watched.** Hanmos asks Windows how often the clipboard has changed, not what is in it. It reads it when you close your hand, and only if it is new.
+- **Everybody on your Wi-Fi can see that Hanmos is there,** and what your PC is called. They can also ask to connect. Then the PC shows the name of the phone and a number, and nothing happens unless you press **Connect**. Check that your phone shows the same number: if somebody on the Wi-Fi puts himself between the two, the numbers differ.
+- **What you copy goes to a phone only if you have connected the Android app.** Hanmos asks Windows how often the clipboard has changed, not what is in it. With the app connected it reads what is new and sends it to your phone. What a password manager has marked as secret is not sent, and neither are files. You can turn it off. Without the app, it reads what you copied only when you close your hand.
+- **Your photos stay on your phone.** The PC asks for the ones it is showing, and keeps none of them unless you press **Save**.
 - **A copied text is never saved to a file**, unless it is longer than 100,000 letters. Until you touch the phone, the phone only hears that there is a text and how long it is. What a password manager has marked as secret is not shown on the PC's screen.
 - **A phone with the key can put files in Downloads and things on your clipboard** without a hand at the PC, because that is what a swipe does. Nothing is opened, no file is replaced, and Windows shows a note each time. *Forget all phones* takes the key away.
-- **The Wi-Fi link is not encrypted.** Browsers only allow that with a certificate, which a home PC does not have. On a network you share with strangers, someone with the right tools could read a file on its way. Use your phone's hotspot there.
+- **The line to the Android app is encrypted** (TLS), and the app talks to no other PC than yours: it knows it by its certificate. Every phone has a key of its own, which the PC can forget.
+- **The line to the page in a browser is not.** Browsers only allow that with a certificate that somebody vouches for, and nobody does for a home PC. On a network you share with strangers, someone with the right tools could read a file on its way. Use the Android app there, or your phone's hotspot.
 
 ## If something is wrong
 
@@ -151,9 +171,11 @@ flowchart LR
 | <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes something else | Something was copied on the PC after it. Files are still in Downloads. A text has to be sent again |
 | The Android app says "That did not get through" | The PC is off, asleep or on another Wi-Fi. If it is a new PC, press *Connect again* |
 | The Android app does not find the PC | Both need the same Wi-Fi, and Hanmos must be running. Some Wi-Fis keep devices apart, as at a college: use the phone's hotspot. Or scan the code |
+| The photo window says the phone is not here | It needs the same Wi-Fi. Turn on the phone's screen, or open the app once. If that happens often, allow Hanmos to run in the background in the phone's battery settings |
+| What you copied on the PC does not arrive | The phone takes it when its screen is on. Something a password manager has marked as secret never goes |
 | "Your PC went quiet" | The phone's screen went dark. Wake it, and the page connects again |
 
-This is version 0.3. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
+This is version 0.4. If your hand, your webcam or your phone does something odd, [open an issue](https://github.com/nikeshsundar/hanmos/issues).
 
 ## For developers
 
@@ -180,6 +202,9 @@ cd android
 | `src/shared/words.ts` | Copied texts: what is a link, and what was copied just now |
 | `src/main/link.ts` | The web server the phone talks to, and its lock |
 | `src/main/beacon.ts`, `knock.ts` | Answers phones that look for a PC on the Wi-Fi, and lets one in after a yes |
+| `src/main/line.ts`, `cert.ts` | The encrypted line for the Android app, and the certificate it knows this PC by |
+| `src/main/phones.ts`, `gallery.ts` | What the PC asks a connected phone for, and what it tells it. Photos are fetched here |
+| `src/renderer/src/gallery.ts` | The window with the phone's photos |
 | `src/renderer/src/tracker.ts` | Finds your hand in the camera picture, on its own thread |
 | `src/renderer/src/pose.ts` | From 21 points to fingers that bend the way fingers do |
 | `src/renderer/src/human.ts` | The hand itself: skin, bones and sleeve |
@@ -188,7 +213,9 @@ cd android
 | `resources/picked.ps1` | Asks File Explorer what is selected, and puts files on the clipboard |
 | `android/…/TableView.kt`, `Swipe.kt` | The Android app: everything that moves on its table, and what counts as a swipe |
 | `android/…/Motion.kt` | The springs it all hangs on, and the scraps of paper |
-| `android/…/Pc.kt` | How the Android app talks to `link.ts` |
+| `android/…/Pc.kt`, `Line.kt` | How the Android app talks to `line.ts`, and how it knows its PC |
+| `android/…/LinkService.kt` | Stays connected when the app is not open |
+| `android/…/Gallery.kt`, `CopyActivity.kt` | Reads the photos for the PC, and sends what was copied |
 | `android/…/Nearby.kt` | How it finds the PC on the Wi-Fi, by asking `beacon.ts` |
 
 Built with Electron, TypeScript and [three.js](https://threejs.org).

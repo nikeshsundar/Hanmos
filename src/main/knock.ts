@@ -17,6 +17,8 @@ export type Reply = 'yes' | 'no' | 'wait' | 'gone'
 const ASKED_MS = 60_000
 /** A phone that has not asked how it went for this long has gone away. */
 const QUIET_MS = 4_000
+/** A yes counts for this long. The phone asks again if it missed it, and after that it has to knock again. */
+const YES_MS = 30_000
 /** One request waits this long at most, and the phone asks again. */
 const HELD_MS = 15_000
 
@@ -44,7 +46,7 @@ export const promiseOf = (nonce: string): string => hash('promise', nonce).toStr
  * yes: everybody on the Wi-Fi can knock.
  */
 export class Knocks {
-  private now: { knock: Knock; from: string; reply: 'yes' | 'no' | 'gone' | null; /** Kept back until the phone has said its half. */ nonce?: string } | null = null
+  private now: { knock: Knock; from: string; reply: 'yes' | 'no' | 'gone' | null; /** Kept back until the phone has said its half. */ nonce?: string; answered?: number } | null = null
   private waiting = new Set<() => void>()
   private refused = new Map<string, number>()
   private late: NodeJS.Timeout | undefined
@@ -124,6 +126,8 @@ export class Knocks {
       })
       if (this.now === mine && !mine.reply) this.listenFor()
     }
+    // Forgotten or too old by now. It may have been let in once, but that does not last.
+    if (this.now !== mine || (mine.reply === 'yes' && Date.now() - mine.answered! > YES_MS)) return 'gone'
     return mine.reply ?? 'wait'
   }
 
@@ -132,6 +136,13 @@ export class Knocks {
     // Pressing it again and again must not bring the question back again and again.
     if (!yes) this.refused.set(this.now!.from, Date.now() + ASKED_MS)
     this.settle(yes ? 'yes' : 'no')
+  }
+
+  /** It is not to get in with that yes again. Without an [id]: nobody is. */
+  forget(id?: string): void {
+    if (id && this.now?.knock.id !== id) return
+    this.settle('gone')
+    this.now = null
   }
 
   private listenFor(): void {
@@ -144,6 +155,7 @@ export class Knocks {
     clearTimeout(this.late)
     clearTimeout(this.quiet)
     this.now!.reply = reply
+    this.now!.answered = Date.now()
     for (const done of [...this.waiting]) done()
     if (!this.now!.nonce) this.changed()
   }

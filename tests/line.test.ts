@@ -129,6 +129,16 @@ describe('linking a phone', () => {
     expect(linked).toHaveLength(2)
     expect((await ask('GET', '/hello', { as: { id: twice.phone, key: twice.key } })).status).toBe(200)
   })
+  it('lets nobody back in with an old yes', async () => {
+    const { id } = await begin()
+    await meet(id)
+    knocks.answer(true)
+    expect((await ask('GET', `/link/${id}`, { as: null })).status).toBe(200)
+    linked = []
+    knocks.forget(id)
+    expect((await ask('GET', `/link/${id}`, { as: null })).status).toBe(410)
+    expect(linked).toHaveLength(0)
+  })
   it('gives nothing without a yes', async () => {
     const { id } = await begin()
     await meet(id)

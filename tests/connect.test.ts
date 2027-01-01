@@ -41,6 +41,19 @@ describe('knocking', () => {
     expect(await knocks.wait(id)).toBe('gone')
     expect(changes).toBe(2)
   })
+  it('lets a phone in that missed the answer, but not much later, and not after it was forgotten', async () => {
+    const { id } = knocks.knock('Pixel 8', '10.0.0.5')!
+    knocks.answer(true)
+    expect(await knocks.wait(id)).toBe('yes')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await knocks.wait(id)).toBe('yes')
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(await knocks.wait(id)).toBe('gone')
+    const next = knocks.knock('Pixel 8', '10.0.0.5')!
+    knocks.answer(true)
+    knocks.forget()
+    expect(await knocks.wait(next.id)).toBe('gone')
+  })
   it('does not stay for ever', async () => {
     const { id } = knocks.knock('Pixel 8', '10.0.0.5')!
     for (let i = 0; i < 5; i++) {

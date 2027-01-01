@@ -236,6 +236,7 @@ function openGallery(id = ''): void {
 /** [id]: only this one. */
 function unlink(id?: string): void {
   settings.linked = id ? settings.linked.filter((one) => one.id !== id) : []
+  knocks.forget(id)
   save()
   phones.hangUp(id)
   if (settings.linked.length === 0) phones.copied(null)
