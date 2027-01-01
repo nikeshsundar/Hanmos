@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self'"
+    />
+    <title>Photos on your phone</title>
+    <link rel="stylesheet" href="./src/gallery.css" />
+  </head>
+  <body>
+    <header>
+      <div id="who">
+        <h1 id="name"></h1>
+        <select id="others" aria-label="Another phone" hidden></select>
+      </div>
+      <div id="kinds" role="group" aria-label="Show">
+        <button type="button" data-kind="all" aria-pressed="true">Everything</button>
+        <button type="button" data-kind="videos" aria-pressed="false">Videos</button>
+        <button type="button" data-kind="screenshots" aria-pressed="false">Screenshots</button>
+      </div>
+    </header>
+    <main id="all" tabindex="-1"></main>
+    <section id="empty" hidden>
+      <h2 id="empty-title"></h2>
+      <p id="empty-lead"></p>
+      <button id="again" type="button" hidden>Look again</button>
+    </section>
+    <footer id="bar" hidden>
+      <p id="said" role="status"></p>
+      <progress id="part" max="1" value="0" hidden></progress>
+      <button id="clear" type="button" class="quiet">Cancel</button>
+      <button id="save" type="button">Save</button>
+    </footer>
+    <dialog id="viewer" aria-labelledby="caption">
+      <img id="large" alt="" />
+      <div id="under">
+        <p id="caption"></p>
+        <button id="close" type="button" class="quiet">Close</button>
+        <button id="take" type="button">Save</button>
+      </div>
+      <button id="before" type="button" class="step" aria-label="Newer">‹</button>
+      <button id="after" type="button" class="step" aria-label="Older">›</button>
+    </dialog>
+    <script type="module" src="./src/gallery.ts"></script>
+  </body>
+</html>

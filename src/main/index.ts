@@ -1,20 +1,25 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, ClipboardItem, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, net, protocol, screen, session, shell } from 'electron'
+import { BrowserWindow, ClipboardItem, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } from 'electron'
 import type { Code, Ending, Looks, PhoneState, Scene } from '../shared/bridge'
 import { Carrying, type Load } from '../shared/carry'
+import type { GalleryState } from '../shared/gallery'
 import { describe, pictureType } from '../shared/names'
 import { APP_POLICY } from '../shared/policy'
 import { settingsFrom, type Settings } from '../shared/settings'
-import { Copied, forWindows, linkIn } from '../shared/words'
+import { Copied, LONGEST_TEXT, forWindows, linkIn, plain } from '../shared/words'
 import { addressFacing, addresses, lanAddress } from './address'
 import { Beacon } from './beacon'
-import { holdCopied, holdFiles, holdScreen, putDown, thumbOf } from './files'
+import { newIdentity, pinOf, type Identity } from './cert'
+import { copiedPicture, holdCopied, holdFiles, holdScreen, putDown, thumbOf } from './files'
+import { Gallery } from './gallery'
 import { Knocks } from './knock'
+import { Line } from './line'
 import { Link, type Held } from './link'
+import { Phones } from './phones'
 import { Picked } from './picked'
 
 const APP = 'hanmos://app'
@@ -28,9 +33,12 @@ let settings: Settings
 let inbox = ''
 let layer: BrowserWindow | null = null
 let codeWindow: BrowserWindow | null = null
+let galleryWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let link: Link
 let beacon: Beacon | null = null
+let line: Line | null = null
+let pin = ''
 let picked: Picked
 const hand = new Carrying<Held>()
 const copied = new Copied()
@@ -54,9 +62,15 @@ let phonesBefore = 0
 let appJoined = false
 /** What the phone with the app calls itself, if it said so. */
 let appName = ''
+/** And it is linked: it came over the encrypted line. */
+let appLinked = false
 /** The window came up by itself, to ask about a phone. */
 let cameToAsk = false
 const knocks = new Knocks(knocked)
+const phones = new Phones(phonesChanged, (id) => id === seen && tellGallery('photos-changed', null))
+const gallery = new Gallery(phones, () => inbox)
+/** The phone whose photos are shown. */
+let seen = ''
 let hotkeyWorks = false
 
 const pages = join(__dirname, '../renderer')
@@ -89,6 +103,31 @@ function load(): Settings {
   if (read.key) return read
   firstTime = true
   return { ...read, key: newKey() }
+}
+
+/**
+ * What the linked phones know this PC by. Kept where only this person on this
+ * PC can read it: with it, another PC could pretend to be this one.
+ */
+function identity(): Identity {
+  const file = join(app.getPath('userData'), 'line.json')
+  const safe = safeStorage.isEncryptionAvailable()
+  try {
+    const { cert, key, sealed } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    if (typeof cert === 'string' && typeof key === 'string') {
+      const one = { cert, key: sealed === true ? safeStorage.decryptString(Buffer.from(key, 'base64')) : key }
+      pinOf(one.cert)
+      return one
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Could not read who this PC is', error)
+  }
+  // Phones that knew the old one will not talk to this PC any more, and have to be linked again.
+  settings.linked = []
+  const one = newIdentity()
+  writeFileSync(`${file}.new`, JSON.stringify({ cert: one.cert, key: safe ? safeStorage.encryptString(one.key).toString('base64') : one.key, sealed: safe }))
+  renameSync(`${file}.new`, file)
+  return one
 }
 
 const newKey = (): string => randomBytes(18).toString('base64url')
@@ -143,6 +182,79 @@ function say(text: string): void {
   showLayer()
   tellLayer('say', text)
   if (!watching() && !hand.now()) hideSoon()
+}
+
+// ---- The linked phones -----------------------------------------------------------
+
+/** One came or went, or lets this PC see more or less than before. */
+function phonesChanged(): void {
+  drawTray()
+  tellGallery('gallery', galleryState())
+}
+
+function tellGallery(channel: string, value: unknown): void {
+  if (galleryWindow && !galleryWindow.isDestroyed()) galleryWindow.webContents.send(channel, value)
+}
+
+function galleryState(): GalleryState {
+  // The one that was asked for, or any that is there, or any at all.
+  const phone = settings.linked.find(({ id }) => id === seen) ?? settings.linked.find(({ id }) => phones.about(id)) ?? settings.linked[0]
+  seen = phone?.id ?? ''
+  const short = ({ id, name }: { id: string; name: string }): { id: string; name: string } => ({ id, name })
+  return { phone: phone ? short(phone) : null, others: settings.linked.filter((one) => one !== phone).map(short), photos: phones.about(seen)?.photos ?? null, pc: hostname() }
+}
+
+function openGallery(id = ''): void {
+  if (id) seen = id
+  if (galleryWindow) {
+    tellGallery('gallery', galleryState())
+    if (galleryWindow.isMinimized()) galleryWindow.restore()
+    return galleryWindow.show()
+  }
+  galleryWindow = new BrowserWindow({
+    width: 1060,
+    height: 740,
+    minWidth: 460,
+    minHeight: 420,
+    useContentSize: true,
+    title: 'Photos on your phone',
+    icon: resource('icon.png'),
+    backgroundColor: '#2443d6',
+    fullscreenable: false,
+    show: false,
+    webPreferences: SAFE
+  })
+  lockDown(galleryWindow)
+  galleryWindow.once('ready-to-show', () => galleryWindow?.show())
+  galleryWindow.on('closed', () => {
+    galleryWindow = null
+    gallery.stop()
+  })
+  void galleryWindow.loadURL(`${APP}/gallery.html`)
+}
+
+/** [id]: only this one. */
+function unlink(id?: string): void {
+  settings.linked = id ? settings.linked.filter((one) => one.id !== id) : []
+  save()
+  phones.hangUp(id)
+  if (settings.linked.length === 0) phones.copied(null)
+  phonesChanged()
+}
+
+/** Something was copied on this PC, and the linked phones get it too. Not what a password manager has marked. */
+async function shareCopy(secret: boolean): Promise<void> {
+  if (!settings.share || settings.linked.length === 0) return
+  // What was there before is not what somebody wants to paste now either.
+  if (secret) return phones.copied(null)
+  try {
+    const text = plain(await clipboard.readText())
+    const picture = text.trim() ? null : await copiedPicture()
+    const has = text.trim() ? text.length <= LONGEST_TEXT : picture !== null
+    phones.copied(has ? { id: randomUUID(), at: Date.now(), ...(picture ? { picture } : { text }) } : null)
+  } catch (error) {
+    console.error('Could not read what was copied', error)
+  }
 }
 
 // ---- The hand -------------------------------------------------------------------
@@ -222,7 +334,7 @@ async function take(): Promise<void> {
 /** Null, if that was too long ago or is nothing a hand can hold. */
 async function justCopied(): Promise<Held | null> {
   const now = await picked.copies()
-  if (now) copied.saw(now.count, Date.now())
+  if (now && copied.saw(now.count, Date.now())) void shareCopy(now.secret)
   const one = copied.isFresh(Date.now()) ? await holdCopied(inbox) : null
   if (one) copy = { id: one.id, secret: now?.secret ?? false }
   return one
@@ -354,6 +466,21 @@ function listen(): void {
   ipcMain.on('answer', (event, yes: unknown) => {
     if (event.sender === codeWindow?.webContents) letIn(yes === true)
   })
+  ipcMain.on('see-photos', (event) => {
+    if (event.sender !== codeWindow?.webContents) return
+    openGallery(settings.linked.at(-1)?.id)
+    codeWindow?.close()
+  })
+  const fromGallery = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean => event.sender === galleryWindow?.webContents
+  ipcMain.on('gallery-ready', (event) => fromGallery(event) && tellGallery('gallery', galleryState()))
+  ipcMain.on('show-phone', (event, id: unknown) => {
+    if (!fromGallery(event) || !settings.linked.some((one) => one.id === id)) return
+    seen = id as string
+    tellGallery('gallery', galleryState())
+  })
+  ipcMain.on('stop-saving', (event) => fromGallery(event) && gallery.stop())
+  ipcMain.handle('photos', (event, kind: unknown, before: unknown) => (fromGallery(event) ? gallery.list(seen, kind, before) : null))
+  ipcMain.handle('save-photos', (event, ids: unknown) => (fromGallery(event) ? gallery.save(seen, ids, (now) => tellGallery('saving', now), keep) : null))
 }
 
 // ---- Windows -----------------------------------------------------------------------
@@ -361,7 +488,9 @@ function listen(): void {
 /** Our own pages, from our own address, so they can load the tracker and nothing else. */
 function servePages(): void {
   protocol.handle('hanmos', async (request) => {
-    const path = normalize(join(pages, decodeURIComponent(new URL(request.url).pathname)))
+    const { pathname } = new URL(request.url)
+    if (pathname.startsWith('/~phone/')) return gallery.picture(pathname, request.signal)
+    const path = normalize(join(pages, decodeURIComponent(pathname)))
     if (!path.startsWith(pages + sep)) return new Response('Nothing here', { status: 404 })
     const file = await net.fetch(pathToFileURL(path).toString())
     const headers = new Headers(file.headers)
@@ -416,6 +545,7 @@ function openCode(): void {
 function bringCode(quietly = false): void {
   phonesBefore = link.phones()
   appJoined = false
+  appLinked = false
   if (codeWindow) {
     void showCode()
     return
@@ -479,6 +609,7 @@ function letIn(yes: boolean): void {
   if (yes) {
     appJoined = true
     appName = asking.name
+    appLinked = asking.link
     // It came up by itself, so it goes by itself, once that has been read.
     const mine = codeWindow
     if (cameToAsk) setTimeout(() => !mine?.isDestroyed() && cameToAsk && !knocks.asking() && mine?.close(), 12_000)
@@ -496,7 +627,8 @@ async function showCode(): Promise<void> {
     address: address && `http://${address}:${link.port}/#${settings.key}`,
     joined: link.phones() > phonesBefore ? 'page' : appJoined ? 'app' : null,
     name: appName,
-    asking: asking && { name: asking.name, number: asking.number },
+    asking: asking && { name: asking.name, number: asking.number, link: asking.link },
+    linked: appLinked,
     hotkey: hotkeyText()
   }
   if (codeWindow && !codeWindow.isDestroyed()) codeWindow.webContents.send('code', code)
@@ -505,9 +637,9 @@ async function showCode(): Promise<void> {
 let trayText = ''
 function drawTray(): void {
   if (!tray) return
-  const phones = link.phones()
-  const status = phones === 0 ? 'No phone connected' : phones === 1 ? '1 phone connected' : `${phones} phones connected`
-  const text = JSON.stringify([status, watching(), settings.always])
+  const count = link.phones() + phones.count()
+  const status = count === 0 ? 'No phone connected' : count === 1 ? '1 phone connected' : `${count} phones connected`
+  const text = JSON.stringify([status, watching(), settings])
   if (text === trayText) return
   trayText = text
   tray.setToolTip(`Hanmos: ${watching() ? 'the camera is on' : status}`)
@@ -515,6 +647,7 @@ function drawTray(): void {
     Menu.buildFromTemplate([
       { label: status, enabled: false },
       { label: hotkeyWorks ? `Grab something (${hotkeyText()})` : 'Grab something', click: () => call(true) },
+      ...(settings.linked.length > 0 ? [{ label: 'Photos on my phone…', click: () => openGallery() }] : []),
       { label: 'Connect a phone…', click: openCode },
       { type: 'separator' },
       {
@@ -527,6 +660,21 @@ function drawTray(): void {
           update()
         }
       },
+      ...(settings.linked.length > 0
+        ? [
+            {
+              label: 'What I copy here can be pasted on my phone',
+              type: 'checkbox' as const,
+              checked: settings.share,
+              click: (item: { checked: boolean }) => {
+                settings.share = item.checked
+                if (!item.checked) phones.copied(null)
+                save()
+                drawTray()
+              }
+            }
+          ]
+        : []),
       ...(app.isPackaged
         ? [
             {
@@ -537,11 +685,12 @@ function drawTray(): void {
             }
           ]
         : []),
+      ...(settings.linked.length > 1 ? [{ label: 'Forget one phone', submenu: settings.linked.map(({ id, name }) => ({ label: name, click: () => unlink(id) })) }] : []),
       {
         label: 'Forget all phones',
         click: () => {
           settings.key = newKey()
-          save()
+          unlink()
           link.forgetPhones()
           void showCode()
         }
@@ -569,6 +718,7 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.unregisterAll()
     picked?.stop()
     beacon?.close()
+    line?.close()
     link?.close()
     // Screenshots and half-sent files. Everything that landed has been moved out.
     if (inbox) rmSync(inbox, { recursive: true, force: true })
@@ -607,6 +757,7 @@ if (!app.requestSingleInstanceLock()) {
         if (hand.now()?.from === 'phone') putBack()
       },
       swiped,
+      line: () => line?.port ?? 0,
       name: hostname,
       knock: (name, from) => knocks.knock(name, from),
       waitFor: (id, left) => knocks.wait(id, left),
@@ -624,7 +775,31 @@ if (!app.requestSingleInstanceLock()) {
     } catch (error) {
       console.error('Could not open the door for phones', error)
     }
-    beacon = new Beacon((from) => ({ name: hostname(), port: link.port, key: settings.key, address: addressFacing(from) }))
+    try {
+      const me = identity()
+      pin = pinOf(me.cert)
+      line = new Line({
+        identity: me,
+        pin,
+        knocks,
+        phones,
+        name: hostname,
+        linked: () => settings.linked,
+        add: (phone) => {
+          settings.linked = [...settings.linked.filter(({ id }) => id !== phone.id), phone]
+          save()
+          phonesChanged()
+        },
+        remove: unlink,
+        inside: (request, answer) => link.inside(request, answer)
+      })
+      settings.line = await line.open(settings.line)
+    } catch (error) {
+      // The page for browsers, and the hand, do not need it.
+      console.error('Could not open the line for the app', error)
+      line = null
+    }
+    beacon = new Beacon((from) => ({ name: hostname(), port: link.port, key: settings.key, address: addressFacing(from), line: line?.port ?? 0, pin }))
     void beacon.open()
     save()
     try {
@@ -638,7 +813,9 @@ if (!app.requestSingleInstanceLock()) {
     openLayer()
     picked.start()
     // When something was copied is only known from asking again and again how often that has happened.
-    setInterval(() => void picked.copies().then((now) => now && copied.saw(now.count, Date.now())), 1000)
+    setInterval(() => void picked.copies().then((now) => {
+      if (now && copied.saw(now.count, Date.now())) void shareCopy(now.secret)
+    }), 1000)
     if (firstTime) openCode()
     setInterval(() => {
       if (hand.tired(Date.now())) putBack()

@@ -84,7 +84,13 @@ group('settings', () => {
     expect(settingsFrom('{"port":80,"key":"short"}')).toEqual(DEFAULTS)
   })
   it('keeps what is good', () => {
-    const good = { hotkey: 'Control+Alt+H', key: 'abcdefghijklmnopqrstuvwx', port: 5000, always: true }
+    const good = { hotkey: 'Control+Alt+H', key: 'abcdefghijklmnopqrstuvwx', port: 5000, always: true, line: 5001, share: false, linked: [{ id: 'one', name: 'Pixel 8', hash: 'h'.repeat(43) }] }
     expect(settingsFrom(JSON.stringify(good))).toEqual(good)
+  })
+  it('knows the ones from before there were linked phones', () => {
+    expect(settingsFrom('{"key":"abcdefghijklmnopqrstuvwx","port":5000}')).toMatchObject({ port: 5000, line: 4748, share: true, linked: [] })
+  })
+  it('lets in no phone that is only half written down', () => {
+    for (const linked of [7, {}, [null, 7, {}, { id: 'a', name: 'b', hash: '' }, { id: '../a', name: 'b', hash: 'h'.repeat(43) }]]) expect(settingsFrom(JSON.stringify({ linked })).linked).toEqual([])
   })
 })

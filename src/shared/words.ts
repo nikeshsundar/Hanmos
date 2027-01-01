@@ -34,10 +34,13 @@ export class Copied {
   private count: number | null = null
   private at = -Infinity
 
-  saw(count: number, now: number): void {
+  /** Answers whether it is something new, and not from Hanmos itself. */
+  saw(count: number, now: number): boolean {
     // The first count says nothing about when.
-    if (this.count !== null && count !== this.count) this.at = now
+    const isNew = this.count !== null && count !== this.count
+    if (isNew) this.at = now
     this.count = count
+    return isNew
   }
 
   /** It is on the phone now, or Hanmos put it there itself. Not to be picked up again. */

@@ -76,7 +76,7 @@ describe('knocking', () => {
 })
 
 describe('calling out on the Wi-Fi', () => {
-  const about: About = { name: 'MY-PC', port: 4747, key: 'the-key-in-the-qr-code-1', address: '192.168.1.20' }
+  const about: About = { name: 'MY-PC', port: 4747, key: 'the-key-in-the-qr-code-1', address: '192.168.1.20', line: 4748, pin: 'p'.repeat(43) }
   const ask = 'abcdefghijklmnopqrst'
   const say = (value: unknown): Buffer => Buffer.from(JSON.stringify(value))
 

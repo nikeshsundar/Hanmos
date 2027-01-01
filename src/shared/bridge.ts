@@ -1,4 +1,5 @@
 import type { Item, Load } from './carry'
+import type { GalleryState, Kind, Photo, Photos, Saved, Saving } from './gallery'
 
 /** Everything the see-through layer needs to know to draw itself. */
 export interface Scene {
@@ -35,7 +36,9 @@ export interface Code {
   /** What the phone with the app calls itself. Empty: it did not say. */
   name: string
   /** This phone has pressed Connect. Is that right? */
-  asking: { name: string; number: number } | null
+  asking: { name: string; number: number; link: boolean } | null
+  /** The app that has joined is linked: photos and copied things go over by themselves. */
+  linked: boolean
   hotkey: string
 }
 
@@ -54,6 +57,17 @@ export interface Bridge {
   onCode(call: (code: Code) => void): void
   /** Let the phone in that is being asked about, or not. */
   answer(yes: boolean): void
+  // The window with the phone's photos
+  seePhotos(): void
+  galleryReady(): void
+  onGallery(call: (state: GalleryState) => void): void
+  /** There are new ones, or some are gone. */
+  onPhotos(call: () => void): void
+  photos(kind: Kind, before: Pick<Photo, 'id' | 'when'> | null): Promise<Photos | null>
+  savePhotos(ids: string[]): Promise<Saved>
+  stopSaving(): void
+  onSaving(call: (now: Saving) => void): void
+  showPhone(id: string): void
 }
 
 /** What a phone is told. */

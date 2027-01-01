@@ -21,6 +21,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
           connect: resolve(__dirname, 'src/renderer/connect.html'),
+          gallery: resolve(__dirname, 'src/renderer/gallery.html'),
           phone: resolve(__dirname, 'src/renderer/phone.html')
         }
       }

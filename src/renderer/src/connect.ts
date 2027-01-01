@@ -4,7 +4,7 @@ import { Table } from './table'
 
 const element = (id: string): HTMLElement => document.getElementById(id)!
 const [title, lead, steps, help, hotkey, address, stuck, asks] = ['title', 'lead', 'steps', 'help', 'hotkey', 'address', 'stuck', 'asks'].map(element) as HTMLElement[]
-const [yes, no] = ['yes', 'no'].map(element) as HTMLButtonElement[]
+const [yes, no, photos] = ['yes', 'no', 'photos'].map(element) as HTMLButtonElement[]
 
 let now: Code | null = null
 let shown = ''
@@ -43,9 +43,9 @@ function numberCard(number: number): HTMLCanvasElement {
   ink.fillStyle = '#ffffff'
   ink.fillRect(0, 0, 1000, 780)
   ink.fillStyle = '#2443d6'
-  ink.font = "700 500px 'Familjen Grotesk Variable', sans-serif"
+  ink.font = `700 ${number > 99 ? 380 : 500}px 'Familjen Grotesk Variable', sans-serif`
   ink.textAlign = 'center'
-  ink.fillText(String(number), 500, 450)
+  ink.fillText(String(number), 500, number > 99 ? 410 : 450)
   return canvas
 }
 
@@ -65,6 +65,7 @@ function draw(): void {
   document.body.dataset['is'] = is
   steps!.hidden = now.joined !== 'page' || asking !== null
   asks!.hidden = !asking
+  photos!.hidden = asking !== null || !now.joined || !now.linked
   holdBack(asking ? `${asking.name} ${asking.number}` : '')
   if (is !== 'waiting') helping = false
   help!.hidden = !helping
@@ -75,10 +76,10 @@ function draw(): void {
   stuck!.setAttribute('aria-expanded', String(helping))
   if (asking) {
     title!.textContent = `Connect ${asking.name}?`
-    lead!.textContent = `It should show the number ${asking.number}. If you did not just press Connect on your phone, say no.`
+    lead!.textContent = `It should show the number ${asking.number}. If you did not just press Connect on your phone, say no.${asking.link ? ' What you copy on this PC will go to it.' : ''}`
   } else if (is === 'connected') {
     title!.textContent = now.joined === 'app' && now.name ? `${now.name} is connected` : 'Your phone is ready'
-    lead!.textContent = now.joined === 'app' ? 'It stays connected. Choose a photo in the app and swipe it up. It lands in Downloads here, and Ctrl+V pastes it.' : 'Keep its page open. Now try it:'
+    lead!.textContent = now.linked ? 'What you copy here can now be pasted there. Right-click the Hanmos icon by the clock to see its photos.' : now.joined === 'app' ? 'It stays connected. Choose a photo in the app and swipe it up. It lands in Downloads here, and Ctrl+V pastes it.' : 'Keep its page open. Now try it:'
   } else if (is === 'offline') {
     title!.textContent = 'This PC is not on a network'
     lead!.textContent = 'Connect it to the same Wi-Fi as your phone, and the code will appear here.'
@@ -103,6 +104,7 @@ stuck!.addEventListener('click', () => {
 })
 yes!.addEventListener('click', () => window.hanmos.answer(true))
 no!.addEventListener('click', () => window.hanmos.answer(false))
+photos!.addEventListener('click', () => window.hanmos.seePhotos())
 window.hanmos.onCode((code) => {
   now = code
   draw()

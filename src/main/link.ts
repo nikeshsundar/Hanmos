@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import { LARGEST, type Item } from '../shared/carry'
 import { pictureType, safeName, splitName } from '../shared/names'
 import { LONGEST_TEXT, plain, textName } from '../shared/words'
+import { bodyOf, failed, isAbout, json, say } from './http'
 import type { Knock, Reply } from './knock'
 
 /** A file together with where it is. The place never leaves this PC. A text has none. */
@@ -34,6 +35,8 @@ export interface LinkOptions {
   letGo(): void
   /** Swiped off the phone's screen: no hand comes into it. Null if they could not all be saved. */
   swiped(items: Held[]): Promise<{ paste: boolean } | null>
+  /** The port of the encrypted line, or 0 if there is none. */
+  line(): number
   /** What the phone may call this PC. */
   name(): string
   /** A phone without the key asks to be let in. Null: not now. */
@@ -70,9 +73,6 @@ function same(a: string, b: string): boolean {
   const [x, y] = [Buffer.from(a), Buffer.from(b)]
   return x.length === y.length && timingSafeEqual(x, y)
 }
-
-const isAbout = (error: unknown, ...codes: string[]): boolean =>
-  codes.includes((error as NodeJS.ErrnoException | null)?.code ?? '')
 
 /**
  * The small web server the phone talks to, over the Wi-Fi both are on.
@@ -114,11 +114,7 @@ export class Link {
   private listen(port: number): Promise<number> {
     return new Promise((resolve, reject) => {
       const server = createServer((request, answer) => {
-        this.answer(request, answer).catch((error: unknown) => {
-          if (!isAbout(error, 'ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'ERR_STREAM_DESTROYED')) console.error('Link:', error)
-          if (!answer.headersSent) this.say(answer, 500, 'Something went wrong')
-          else answer.destroy()
-        })
+        this.answer(request, answer).catch((error: unknown) => failed('Link', error, answer))
       })
       // A long video over slow Wi-Fi takes as long as it takes.
       server.requestTimeout = 0
@@ -187,9 +183,9 @@ export class Link {
 
     // A web page elsewhere can point its own name at this address and have the
     // browser ask on its behalf. The name it used gives it away.
-    if (!this.options.hosts().includes(request.headers.host ?? '')) return this.say(answer, 421, 'Not here')
+    if (!this.options.hosts().includes(request.headers.host ?? '')) return say(answer, 421, 'Not here')
     const origin = request.headers.origin
-    if (origin !== undefined && origin !== `http://${request.headers.host}`) return this.say(answer, 403, 'Not from there')
+    if (origin !== undefined && origin !== `http://${request.headers.host}`) return say(answer, 403, 'Not from there')
 
     const url = new URL(request.url ?? '/', 'http://hanmos')
     const what = `${request.method} ${url.pathname}`
@@ -201,20 +197,28 @@ export class Link {
       answer.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
       return this.page(answer, join('assets', asset[1]!))
     }
+    // Where the app finds its own, encrypted way in, after scanning the code. See line.ts.
+    if (what === 'GET /line') return json(answer, 200, { line: this.options.line() })
     if (what === 'POST /pair') return this.pair(request, answer)
     if (what === 'POST /knock') return this.knock(request, answer)
     const knock = /^GET \/knock\/([\w-]{36})$/.exec(what)
     if (knock) return this.waitFor(knock[1]!, answer)
 
-    if (!this.knows(request)) return this.say(answer, 401, 'Scan the code on your PC')
+    if (!this.knows(request)) return say(answer, 401, 'Scan the code on your PC')
+    return this.inside(request, answer)
+  }
 
+  /** For those who may come in. Whoever calls this has made sure of that. */
+  async inside(request: IncomingMessage, answer: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? '/', 'http://hanmos')
+    const what = `${request.method} ${url.pathname}`
     if (what === 'GET /events') return this.listenIn(request, answer)
     if (what === 'POST /catch') {
       const items = this.options.caught()
-      if (!items) return this.json(answer, 409, { items: [] })
+      if (!items) return json(answer, 409, { items: [] })
       const until = Date.now() + GIVEN_MS
       for (const item of items) this.given.set(item.id, { item, until })
-      return this.json(answer, 200, { items: items.map(({ path: _path, ...item }) => item) })
+      return json(answer, 200, { items: items.map(({ path: _path, ...item }) => item) })
     }
     if (what === 'PUT /send') {
       if (url.searchParams.has('text')) return this.read(request, answer)
@@ -222,22 +226,14 @@ export class Link {
     }
     if (what === 'POST /lift') return this.lift(request, answer)
     if (what === 'POST /swipe') return this.swipe(request, answer)
-    if (what === 'GET /hello') return this.json(answer, 200, { pc: this.options.name() })
+    if (what === 'GET /hello') return json(answer, 200, { pc: this.options.name() })
     if (what === 'POST /letgo') {
       this.options.letGo()
-      return this.json(answer, 200, {})
+      return json(answer, 200, {})
     }
     const wanted = /^GET \/(file|see)\/([\w-]+)$/.exec(what)
     if (wanted) return this.hand(answer, wanted[2]!, wanted[1] === 'see')
-    this.say(answer, 404, 'Nothing here')
-  }
-
-  private say(answer: ServerResponse, status: number, text: string): void {
-    answer.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(text)
-  }
-
-  private json(answer: ServerResponse, status: number, value: unknown): void {
-    answer.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(value))
+    say(answer, 404, 'Nothing here')
   }
 
   private async page(answer: ServerResponse, name: string): Promise<void> {
@@ -247,38 +243,24 @@ export class Link {
     } catch (error) {
       if (!isAbout(error, 'ENOENT')) throw error
       answer.setHeader('Cache-Control', 'no-store')
-      this.say(answer, 404, 'Nothing here')
-    }
-  }
-
-  private async body(request: IncomingMessage): Promise<Record<string, unknown>> {
-    let text = ''
-    for await (const chunk of request.setEncoding('utf8')) {
-      text += chunk as string
-      if (text.length > 10_000) return {}
-    }
-    try {
-      const value: unknown = JSON.parse(text)
-      return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-    } catch {
-      return {}
+      say(answer, 404, 'Nothing here')
     }
   }
 
   private async pair(request: IncomingMessage, answer: ServerResponse): Promise<void> {
-    const { key, app } = await this.body(request)
-    if (typeof key !== 'string' || !same(key, this.options.key())) return this.say(answer, 401, 'Scan the code on your PC')
+    const { key, app } = await bodyOf(request)
+    if (typeof key !== 'string' || !same(key, this.options.key())) return say(answer, 401, 'Scan the code on your PC')
     // Not Secure: there is no https on a home network without a scary warning.
     answer.setHeader('Set-Cookie', `${COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`)
     if (app === true) this.options.appJoined()
-    this.json(answer, 200, { pc: this.options.name() })
+    json(answer, 200, { pc: this.options.name() })
   }
 
   private async knock(request: IncomingMessage, answer: ServerResponse): Promise<void> {
-    const { name } = await this.body(request)
+    const { name } = await bodyOf(request)
     const one = this.options.knock(name, request.socket.remoteAddress ?? '')
-    if (!one) return this.say(answer, 429, 'Not now')
-    this.json(answer, 200, { id: one.id, number: one.number })
+    if (!one) return say(answer, 429, 'Not now')
+    json(answer, 200, { id: one.id, number: one.number })
   }
 
   /** The only place that gives the key away, and only after a yes at this PC. */
@@ -286,9 +268,9 @@ export class Link {
     const left = new AbortController()
     answer.once('close', () => left.abort())
     const reply = await this.options.waitFor(id, left.signal)
-    if (reply === 'yes') return this.json(answer, 200, { key: this.options.key(), pc: this.options.name() })
-    if (reply === 'wait') return this.json(answer, 200, {})
-    this.say(answer, reply === 'no' ? 403 : 410, reply === 'no' ? 'No' : 'Nobody answered')
+    if (reply === 'yes') return json(answer, 200, { key: this.options.key(), pc: this.options.name() })
+    if (reply === 'wait') return json(answer, 200, {})
+    say(answer, reply === 'no' ? 403 : 410, reply === 'no' ? 'No' : 'Nobody answered')
   }
 
   private knows(request: IncomingMessage): boolean {
@@ -309,12 +291,12 @@ export class Link {
   private async hand(answer: ServerResponse, id: string, toLookAt: boolean): Promise<void> {
     const item = this.given.get(id)?.item
     const type = item && pictureType(item.name)
-    if (!item?.path || (toLookAt && !type)) return this.say(answer, 404, 'That one is gone')
+    if (!item?.path || (toLookAt && !type)) return say(answer, 404, 'That one is gone')
     let size: number
     try {
       size = (await stat(item.path)).size
     } catch {
-      return this.say(answer, 404, 'That file has been moved or deleted')
+      return say(answer, 404, 'That file has been moved or deleted')
     }
     const plain = item.name.replace(/[^\x20-\x7e]|["\\%]/g, '_')
     answer.writeHead(200, {
@@ -330,7 +312,7 @@ export class Link {
   }
 
   private async receive(request: IncomingMessage, answer: ServerResponse, name: string): Promise<void> {
-    if (Number(request.headers['content-length'] ?? 0) > LARGEST) return this.say(answer, 413, 'Too big')
+    if (Number(request.headers['content-length'] ?? 0) > LARGEST) return say(answer, 413, 'Too big')
     const id = randomUUID()
     const safe = safeName(name)
     // Keeps its ending, or Windows would not know how to draw a small picture of it.
@@ -349,7 +331,7 @@ export class Link {
       throw error
     }
     this.sent.set(id, { item: { id, name: safe, size, picture: pictureType(safe) !== null, thumb: '', path }, until: Date.now() + SENT_MS })
-    this.json(answer, 200, { id })
+    json(answer, 200, { id })
   }
 
   /** Something copied on the phone. It never touches the disk. */
@@ -357,27 +339,27 @@ export class Link {
     let text = ''
     // Read to the end even if it is too long. Hanging up halfway would look like bad Wi-Fi.
     for await (const chunk of request.setEncoding('utf8')) if (text.length <= LONGEST_TEXT) text += chunk as string
-    if (text.length > LONGEST_TEXT) return this.say(answer, 413, 'Too long')
+    if (text.length > LONGEST_TEXT) return say(answer, 413, 'Too long')
     text = plain(text)
-    if (!text.trim()) return this.say(answer, 400, 'Nothing in it')
+    if (!text.trim()) return say(answer, 400, 'Nothing in it')
     const id = randomUUID()
     this.sent.set(id, { item: { id, name: textName(text), size: text.length, picture: false, thumb: '', text, path: '' }, until: Date.now() + SENT_MS })
-    this.json(answer, 200, { id })
+    json(answer, 200, { id })
   }
 
   private async ids(request: IncomingMessage): Promise<unknown[]> {
-    const { ids } = await this.body(request)
+    const { ids } = await bodyOf(request)
     return Array.isArray(ids) ? ids.slice(0, MOST_ITEMS) : []
   }
 
   private async lift(request: IncomingMessage, answer: ServerResponse): Promise<void> {
     const wanted = await this.ids(request)
     const found = wanted.flatMap((id) => this.sent.get(id as string) ?? [])
-    if (found.length === 0) return this.json(answer, 404, {})
-    if (!this.options.lifted(found.map(({ item }) => item))) return this.json(answer, 409, {})
+    if (found.length === 0) return json(answer, 404, {})
+    if (!this.options.lifted(found.map(({ item }) => item))) return json(answer, 409, {})
     // Not to be thrown away while it is in the hand.
     for (const one of found) one.until = Date.now() + SENT_MS
-    this.json(answer, 200, {})
+    json(answer, 200, {})
   }
 
   private async swipe(request: IncomingMessage, answer: ServerResponse): Promise<void> {
@@ -391,13 +373,13 @@ export class Link {
 
   private async save(wanted: string[], answer: ServerResponse): Promise<void> {
     // Part of it gone cold is all of it gone cold, or the phone would say that everything arrived.
-    if (wanted.length === 0 || !wanted.every((id) => this.sent.has(id) || this.landed.has(id))) return this.json(answer, 404, {})
+    if (wanted.length === 0 || !wanted.every((id) => this.sent.has(id) || this.landed.has(id))) return json(answer, 404, {})
     const items = wanted.flatMap((id) => this.sent.get(id)?.item ?? [])
     // Nothing left to do: it asks because it missed the answer.
     const done = items.length > 0 ? await this.options.swiped(items) : { paste: this.pasted }
-    if (!done) return this.json(answer, 507, {})
+    if (!done) return json(answer, 507, {})
     this.pasted = done.paste
-    this.json(answer, 200, done)
+    json(answer, 200, done)
   }
 
   /** Landed on the PC, so there is nothing left here to pick up again. */

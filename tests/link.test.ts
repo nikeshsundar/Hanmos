@@ -101,6 +101,7 @@ beforeEach(async () => {
       return { paste: true }
     },
     name: () => 'MY-PC',
+    line: () => 4748,
     knock: (name, from) => knocks.knock(name, from),
     waitFor: (id, left) => knocks.wait(id, left),
     appJoined: () => apps++,

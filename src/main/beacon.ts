@@ -9,6 +9,9 @@ export interface About {
   name: string
   /** Where the web server is, see link.ts. */
   port: number
+  /** The encrypted line for the app, see line.ts, and the certificate it shows. */
+  line: number
+  pin: string
   key: string
   /** This PC's address on the network that the phone is on. */
   address: string | null
@@ -24,6 +27,8 @@ const ME = randomUUID().slice(0, 8)
  * The proof is for phones that have the key already, and look for this PC
  * because it has a new address. Only a PC with the same key can make it, and it
  * holds for this address and this question alone. To everybody else it is noise.
+ * It is for the app before 0.4. From then on a phone goes by the certificate: it
+ * does not have to believe the pin it hears here, the line itself has to prove it.
  */
 export function answerTo(said: Buffer, about: About): string | null {
   if (said.length > 512) return null
@@ -37,7 +42,7 @@ export function answerTo(said: Buffer, about: About): string | null {
   }
   if (typeof ask !== 'string' || !/^[\w-]{16,64}$/.test(ask)) return null
   const proof = createHmac('sha256', about.key).update(`${ask} ${about.address}:${about.port}`).digest('base64url')
-  return JSON.stringify({ hanmos: 1, id: ME, pc: about.name, port: about.port, ask, proof })
+  return JSON.stringify({ hanmos: 1, id: ME, pc: about.name, port: about.port, ask, proof, line: about.line, pin: about.pin })
 }
 
 /** Hears phones that look around on the Wi-Fi, so nobody has to scan a code. */

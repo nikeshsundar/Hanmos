@@ -51,18 +51,24 @@ export async function holdScreen(folder: string): Promise<Held | null> {
   return picture && !picture.isEmpty() ? holdPicture(folder, picture, 'Screen') : null
 }
 
+/** The picture on the clipboard, as a .png. */
+export async function copiedPicture(): Promise<Buffer | null> {
+  if (!(await clipboard.has('image/png'))) return null
+  for (const one of await clipboard.read()) {
+    if (!one.types.includes('image/png')) continue
+    const bytes = Buffer.from(await ((await one.getType('image/png')) as Blob).arrayBuffer())
+    if (bytes.length > 0) return bytes
+  }
+  return null
+}
+
 /** What was copied last: a text or a picture. Null if it is something else. */
 export async function holdCopied(folder: string): Promise<Held | null> {
   const text = plain(await clipboard.readText())
   if (!text.trim()) {
-    if (!(await clipboard.has('image/png'))) return null
-    for (const one of await clipboard.read()) {
-      if (!one.types.includes('image/png')) continue
-      const blob = (await one.getType('image/png')) as Blob
-      const picture = nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()))
-      if (!picture.isEmpty()) return holdPicture(folder, picture, 'Copied')
-    }
-    return null
+    const bytes = await copiedPicture()
+    const picture = bytes && nativeImage.createFromBuffer(bytes)
+    return picture && !picture.isEmpty() ? holdPicture(folder, picture, 'Copied') : null
   }
   const id = randomUUID()
   if (text.length <= LONGEST_TEXT) return { id, name: textName(text), size: text.length, picture: false, thumb: '', text, path: '' }

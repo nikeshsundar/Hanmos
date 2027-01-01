@@ -16,7 +16,16 @@ const bridge: Bridge = {
   onSay: (call) => on('say', call),
   codeReady: () => ipcRenderer.send('code-ready'),
   onCode: (call) => on('code', call),
-  answer: (yes) => ipcRenderer.send('answer', yes)
+  answer: (yes) => ipcRenderer.send('answer', yes),
+  seePhotos: () => ipcRenderer.send('see-photos'),
+  galleryReady: () => ipcRenderer.send('gallery-ready'),
+  onGallery: (call) => on('gallery', call),
+  onPhotos: (call) => on('photos-changed', call),
+  photos: (kind, before) => ipcRenderer.invoke('photos', kind, before) as ReturnType<Bridge['photos']>,
+  savePhotos: (ids) => ipcRenderer.invoke('save-photos', ids) as ReturnType<Bridge['savePhotos']>,
+  stopSaving: () => ipcRenderer.send('stop-saving'),
+  onSaving: (call) => on('saving', call),
+  showPhone: (id) => ipcRenderer.send('show-phone', id)
 }
 
 contextBridge.exposeInMainWorld('hanmos', bridge)
