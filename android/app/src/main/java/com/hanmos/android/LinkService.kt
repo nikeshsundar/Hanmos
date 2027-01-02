@@ -358,6 +358,7 @@ class LinkService : Service() {
         val name = kept.pc?.name.orEmpty()
         fun to(what: Class<*>, code: Int) = PendingIntent.getActivity(this, code, Intent(this, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val one = Notification.Builder(this, CHANNEL)
+            .setGroup(CHANNEL)
             .setSmallIcon(R.drawable.mark_plain)
             .setColor(getColor(R.color.table))
             .setContentTitle(getString(if (now == State.ON) R.string.note_on else R.string.note_away, name))

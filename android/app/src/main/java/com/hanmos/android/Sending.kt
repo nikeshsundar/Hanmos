@@ -194,6 +194,7 @@ class SendService : Service() {
         private const val CHANNEL = "sending"
         private const val NOTE = 2
         private const val OVER = 3
+        private const val MOMENT = 10_000L
 
         var now: SendService? = null
             private set
@@ -225,6 +226,8 @@ class SendService : Service() {
 
         private fun base(context: Context) = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.mark_plain)
+            // Put together with the one that is always there, both would be folded up, and their buttons with them.
+            .setGroup(CHANNEL)
             .setColor(context.getColor(R.color.table))
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_SECRET)
@@ -232,6 +235,11 @@ class SendService : Service() {
 
         /** How it ended, when nobody was looking. */
         fun tell(context: Context, one: Sending) {
+            // Whoever has just tapped is still looking, and has nothing to clear away afterwards.
+            if (SystemClock.uptimeMillis() - one.began < MOMENT) one.end!!.onSuccess { (there, paste) ->
+                val text = if (paste) context.getString(R.string.copy_done, there.name) else landed(context, one.all, false)
+                return Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+            }
             val (title, text) = one.end!!.fold(
                 { (_, paste) -> context.getString(R.string.sent_title) to landed(context, one.all, paste) },
                 { why -> context.getString(R.string.lost_title) to lost(context, one, why) }
