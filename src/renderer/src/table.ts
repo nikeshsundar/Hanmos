@@ -20,6 +20,8 @@ const HELD = 0.96
 const LAND_MS = 520
 const REACH_MS = 420
 const PULL_MS = 460
+/** Then whoever was looking has seen it. Without a graphics card, drawing takes all a PC has. */
+const RESTS_MS = 30_000
 
 /**
  * A blue table with a hand over it. On a phone it reaches in from the top, as if
@@ -194,13 +196,14 @@ export class Table {
     this.before = now
     this.fit()
     const age = now - this.since
-    const bob = Math.sin(now / 760)
+    const calm = 1 - soft(portion(age, RESTS_MS, 1500))
+    const bob = Math.sin(now / 760) * calm
     const hidden = this.edge(-2.2)
     let [goal, shut, quick, moving] = [hidden, 0.1, 7, true]
 
     if (this.scene === 'open') {
       const round = (now % 2800) / 2800
-      const lesson = this.teaching ? ease(portion(round, 0.22, 0.14)) - ease(portion(round, 0.74, 0.14)) : 0
+      const lesson = this.teaching ? (ease(portion(round, 0.22, 0.14)) - ease(portion(round, 0.74, 0.14))) * calm : 0
       ;[goal, shut] = [this.edge(1.12) + bob * 5, this.teaching ? lesson : 0.13 + 0.05 * bob]
     } else if (this.scene === 'offering') {
       ;[goal, shut] = [this.edge(this.below ? 0.92 : 0.95) + bob * (this.below ? 2 : 7), HELD]
@@ -232,18 +235,19 @@ export class Table {
     this.at.y = mix(this.at.y, goal, towards(quick, seconds))
     this.at.shut = mix(this.at.shut, shut, towards(this.scene === 'letting go' ? 22 : this.scene === 'taking' ? 40 : 14, seconds))
     if (this.scene === 'offering') this.prints.forEach((one, i) => one.lay(this.inHand(one, i), this.inHand(one, i), 1))
-    this.placeHand(now)
+    this.placeHand(now, calm)
     this.stage.draw()
 
     const away = Math.abs(this.at.y - hidden) < 2
     if ((this.scene === 'away' || this.scene === 'lying') && away) moving = false
+    if ((this.scene === 'open' || this.scene === 'offering') && age > RESTS_MS + 3000 && Math.abs(this.at.y - goal) < 0.5) moving = false
     if (moving) requestAnimationFrame(() => this.frame())
     else this.running = false
   }
 
-  private placeHand(now: number): void {
+  private placeHand(now: number, calm: number): void {
     const { group, body } = this.hand
-    const turn = new Euler(this.below ? -0.12 : 0.14, (this.below ? 0.12 : -0.14) + 0.03 * Math.sin(now / 1300), this.below ? 0 : Math.PI + 0.03 * Math.sin(now / 1700))
+    const turn = new Euler(this.below ? -0.12 : 0.14, (this.below ? 0.12 : -0.14) + 0.03 * calm * Math.sin(now / 1300), this.below ? 0 : Math.PI + 0.03 * calm * Math.sin(now / 1700))
     body.quaternion.copy(new Quaternion().setFromEuler(turn))
     this.hand.bend(closed(this.at.shut))
     const left = group.scale.x < 0
