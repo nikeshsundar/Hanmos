@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer, type Server } from 'node:https'
 import type { Identity } from './cert'
-import { bodyOf, failed, isAbout, json, say } from './http'
+import { bodyOf, failed, isAbout, json, refuse, say } from './http'
 import type { Knocks } from './knock'
 import { aboutFrom, type Phones } from './phones'
 
@@ -32,7 +32,7 @@ export interface LineOptions {
 const hashOf = (key: string): string => createHash('sha256').update(key).digest('base64url')
 
 /** What a linked phone may use of the page's own web server. */
-const SENDING = /^(PUT \/send|POST \/swipe|GET \/hello)$/
+const SENDING = /^(PUT \/send|(GET|PUT) \/send\/[\w-]{36}|POST \/(sending|unsend|swipe)|GET \/hello)$/
 
 /**
  * The line to the Android app. Encrypted, unlike the page for browsers: a
@@ -136,7 +136,7 @@ export class Line {
       // Nothing for half a minute, and it has gone.
       request.setTimeout(30_000, () => request.destroy())
       const read = new Promise<void>((resolve) => request.once('close', resolve))
-      if (!phones.replied(phone.id, reply[1]!, request)) return say(answer, 410, 'Nobody wants it any more')
+      if (!phones.replied(phone.id, reply[1]!, request)) return refuse(request, answer, 410, 'Nobody wants it any more')
       await read
       if (request.complete) json(answer, 200, {})
       return

@@ -184,6 +184,8 @@ function choose(id: string, on: boolean): void {
 
 function drawBar(words = ''): void {
   document.body.classList.toggle('choosing', chosen.size > 0)
+  // It says how far it is, whatever happens to the list in the meantime.
+  if (saving && !words) return
   clearTimeout(quiet)
   if (!saving) {
     part.hidden = true

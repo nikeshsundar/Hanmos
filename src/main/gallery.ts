@@ -1,13 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
-import { Readable, Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-import { LARGEST } from '../shared/carry'
+import { Readable } from 'node:stream'
 import { isPhoto, photosFrom, type Kind, type Photos, type Saved, type Saving } from '../shared/gallery'
 import { pictureType, safeName, splitName } from '../shared/names'
+import { AGAIN, Arrival, roomIn } from './arrival'
 import { thumbOf } from './files'
 import { textOf } from './http'
 import type { Held } from './link'
@@ -16,6 +13,8 @@ import type { Phones } from './phones'
 const KINDS: readonly string[] = ['all', 'videos', 'screenshots'] satisfies Kind[]
 const PAGE = 120
 const MOST = 200
+/** So often in a row without a single new byte, and it will not come. With [back] that is about two minutes. */
+const MOST_LOST = 12
 
 const status = (reply: IncomingMessage): string => String(reply.headers['x-hanmos'] ?? '')
 
@@ -88,36 +87,53 @@ export class Gallery {
   }
 
   private async fetch(phone: string, photo: string, left: AbortSignal, moved: (part: number) => void): Promise<Held | null> {
-    let path = ''
-    try {
-      const reply = await this.phones.ask(phone, 'file', { photo }, { left, large: true })
-      if (status(reply) !== 'ok') {
-        reply.resume()
-        return null
-      }
-      const name = safeName(decodeURIComponent(String(reply.headers['x-name'] ?? '')))
-      const whole = Number(reply.headers['x-size'] ?? 0)
-      const id = randomUUID()
-      path = join(this.inbox(), id + splitName(name).ending)
-      let [size, said] = [0, 0]
-      const count = new Transform({
-        transform(chunk: Buffer, _encoding, done) {
-          size += chunk.length
-          const now = Date.now()
-          if (whole > 0 && now - said > 200) {
-            said = now
-            moved(Math.min(size / whole, 1))
-          }
-          done(size > LARGEST ? new Error('Too big') : null, chunk)
+    const id = randomUUID()
+    let arrival: Arrival | null = null
+    let name = ''
+    // A long video may need several goes, and a phone that has lost the Wi-Fi a moment to come back.
+    for (let [lost, had] = [0, 0]; lost < MOST_LOST && !left.aborted; lost++) {
+      try {
+        const from = Math.max((arrival?.have ?? 0) - AGAIN, 0)
+        const reply = await this.phones.ask(phone, 'file', { photo, from }, { left, large: true })
+        if (status(reply) !== 'ok') {
+          reply.resume()
+          break
         }
-      })
-      await pipeline(reply, count, createWriteStream(path, { flags: 'wx' }), { signal: left })
-      return { id, name, size, picture: pictureType(name) !== null, thumb: await thumbOf(path), path }
-    } catch (error) {
-      if (path) await rm(path, { force: true })
-      // Everything else is the phone's doing, and it may have more luck with the next one.
-      if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error
-      return null
+        name = safeName(decodeURIComponent(String(reply.headers['x-name'] ?? '')))
+        const whole = Number(reply.headers['x-size'] ?? 0)
+        if (!arrival) {
+          if (whole > (await roomIn(this.inbox()))) throw Object.assign(new Error('There is no room for it'), { code: 'ENOSPC' })
+          arrival = new Arrival(join(this.inbox(), id + splitName(name).ending))
+        }
+        let said = 0
+        // An app from before says nothing of where it begins, and begins at the beginning.
+        const all = await arrival.add(reply, Number(reply.headers['x-from'] ?? 0), (have) => {
+          const now = Date.now()
+          if (whole <= 0 || now - said < 200) return
+          said = now
+          moved(Math.min(have / whole, 1))
+        }, left)
+        if (all) return { id, name, size: arrival.have, picture: pictureType(name) !== null, thumb: await thumbOf(arrival.path), path: arrival.path }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
+          await arrival?.remove()
+          throw error
+        }
+        // Never begun: everything else is the phone's doing, and it may have more luck with the next one.
+        if (!arrival) break
+      }
+      if (arrival.have > had) [lost, had] = [0, arrival.have]
+      await this.back(phone, left)
+    }
+    await arrival?.remove()
+    return null
+  }
+
+  /** Waits for a phone that has hung up. */
+  private async back(phone: string, left: AbortSignal): Promise<void> {
+    for (let i = 0; i < 20 && !left.aborted; i++) {
+      await new Promise((done) => setTimeout(done, 500))
+      if (this.phones.about(phone)) return
     }
   }
 }

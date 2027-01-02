@@ -8,6 +8,13 @@ export function say(answer: ServerResponse, status: number, text: string): void 
   answer.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(text)
 }
 
+/** A no to something that is still coming in. Nobody should go on sending ten gigabytes that are thrown away. */
+export function refuse(request: IncomingMessage, answer: ServerResponse, status: number, text: string): void {
+  answer.once('finish', () => setTimeout(() => request.destroy(), 200))
+  answer.setHeader('Connection', 'close')
+  say(answer, status, text)
+}
+
 export function json(answer: ServerResponse, status: number, value: unknown): void {
   answer.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(value))
 }

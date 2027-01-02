@@ -1,6 +1,6 @@
 import type { PhoneState } from '../../shared/bridge'
-import { LARGEST, type Item } from '../../shared/carry'
-import { describe, pictureType, sizeText } from '../../shared/names'
+import type { Item } from '../../shared/carry'
+import { Pace, describe, farText, pictureType, sizeText } from '../../shared/names'
 import { LONGEST_TEXT, letters, linkIn, plain, textName } from '../../shared/words'
 import type { Resting, Table } from './table'
 
@@ -28,7 +28,6 @@ let state: PhoneState | null = null
 let events: EventSource | null = null
 /** What this phone has sent up and can be picked up from its screen. */
 let mine: { ids: string[]; names: { name: string }[] } | null = null
-let sending: XMLHttpRequest | null = null
 let catching = false
 
 interface Button {
@@ -42,6 +41,7 @@ function show(next: Is, heading: string, text: string, ...buttons: Button[]): vo
   progress.hidden = next !== 'sending'
   if (next !== 'landed' && next !== 'holding' && next !== 'pasting') print.hidden = true
   title.textContent = heading
+  lead.ariaLive = null
   lead.textContent = text
   for (const [i, button] of [first, second].entries()) {
     const wanted = buttons[i]
@@ -291,62 +291,139 @@ function save(items: Item[]): void {
 files.addEventListener('change', () => {
   const chosen = [...(files.files ?? [])].slice(0, 20)
   files.value = ''
-  const heavy = chosen.find(({ size }) => size > LARGEST)
-  if (heavy) {
-    idle()
-    lead.textContent = `${describe([heavy])} is too big to carry. ${sizeText(LARGEST)} is the most.`
-  } else if (chosen.length > 0) void send(chosen)
+  if (chosen.length > 0) void send(chosen)
 })
 
 let laid: HTMLCanvasElement[] = []
 
+/** So much is sent once more after a break, for the PC to see that it is still the same file. As in src/main/arrival.ts. */
+const AGAIN = 65_536
+/** Without a single new byte for so long, and somebody has to have a look. */
+const LOST_MS = 3 * 60_000
+/** From here on people want to know how long it will take. */
+const LONG = 200_000_000
+
+class NoRoom extends Error {
+  constructor(readonly free: number, readonly needs: number) {
+    super('No room')
+  }
+}
+
 /** [straight]: onto the PC at once, without waiting for a hand. */
 async function send(chosen: File[], straight = false): Promise<void> {
   const total = chosen.reduce((sum, one) => sum + one.size, 0)
-  let [stopped, done] = [false, 0]
+  const stop = new AbortController()
+  const { signal } = stop
+  let done = 0
   mine = null
   progress.value = 0
-  show('sending', 'Getting it ready', `${describe(chosen)}, ${sizeText(total)}`, {
-    text: 'Stop',
-    press: () => {
-      stopped = true
-      sending?.abort()
-    }
-  })
+  const what = `${describe(chosen)}, ${sizeText(total)}`
+  show('sending', 'Getting it ready', what, { text: 'Stop', press: () => stop.abort() })
   const addresses = chosen.slice(0, 3).map((file) => (pictureType(file.name) ? URL.createObjectURL(file) : ''))
   const drawn = printsOf(chosen.map(({ name }) => ({ name, picture: pictureType(name) !== null })), addresses).then((canvases) => {
     addresses.forEach((one) => one && URL.revokeObjectURL(one))
     laid = canvases
     if (is === 'sending') onTable((one) => one.lay(laid))
   })
+  const pace = new Pace()
+  let said = 0
+  const moved = (sent: number): void => {
+    const [have, now] = [done + sent, Date.now()]
+    progress.value = have / Math.max(total, 1)
+    if (total < LONG || now - said < 1000 || signal.aborted) return
+    said = now
+    // Nobody wants to have that read out every second. Who asks the bar hears how far it is.
+    lead.ariaLive = 'off'
+    lead.textContent = `${describe(chosen)}. ${farText(have, total, pace.at(have, now))}. Keep this page open.`
+  }
+  const waits = (): void => {
+    if (!signal.aborted) lead.textContent = 'The Wi-Fi has dropped. It goes on from here when it is back.'
+  }
+  let ids: string[] = []
   try {
-    const ids: string[] = []
-    for (const file of chosen) {
-      ids.push(await put(file, (sent) => (progress.value = (done + sent) / Math.max(total, 1))))
+    ids = await expected(chosen)
+    for (const [i, file] of chosen.entries()) {
+      await put(file, ids[i]!, moved, waits, signal)
       done += file.size
     }
     await drawn
-    if (stopped) return next()
+    signal.throwIfAborted()
     const names = chosen.map(({ name }) => ({ name }))
     if (straight) return await swipe(ids, names)
     mine = { ids, names }
     hold()
-  } catch {
-    if (stopped) return next()
-    failed()
+  } catch (error) {
+    if (signal.aborted) {
+      void fetch('/unsend', { method: 'POST', body: JSON.stringify({ ids }) }).catch(() => {})
+      return next()
+    }
+    if (error instanceof NoRoom) failed(error.needs > 0 ? `It needs ${sizeText(error.needs)}, and your PC has only ${sizeText(error.free)} left. Make some room there first.` : 'Your PC has no room for it. Is its disk full?')
+    else failed()
   }
 }
 
-function put(file: File, sent: (bytes: number) => void): Promise<string> {
-  return new Promise((resolve, reject) => {
+/** Says what is coming, and hears what the PC calls it. */
+async function expected(chosen: File[]): Promise<string[]> {
+  const answer = await fetch('/sending', { method: 'POST', body: JSON.stringify({ files: chosen.map(({ name, size }) => ({ name, size })) }) })
+  if (answer.status === 507) {
+    const { free, needs } = (await answer.json()) as { free: number; needs: number }
+    throw new NoRoom(free, needs)
+  }
+  if (!answer.ok) throw new Error(String(answer.status))
+  return ((await answer.json()) as { ids: string[] }).ids
+}
+
+/** Until it is there. A phone in a pocket, or one that has left the house for a moment, goes on where it was. */
+async function put(file: File, id: string, sent: (bytes: number) => void, waits: () => void, signal: AbortSignal): Promise<void> {
+  let [had, since] = [-1, Date.now()]
+  for (;;) {
+    signal.throwIfAborted()
+    try {
+      const answer = await fetch(`/send/${id}`, { signal })
+      if (answer.status === 507) throw new NoRoom(0, 0)
+      // The PC was started again, or has given up waiting.
+      if (answer.status === 404 || answer.status === 401) throw new Gone()
+      if (answer.ok) {
+        const { have, done } = (await answer.json()) as { have: number; done: boolean }
+        if (done) return
+        if (have > had) [had, since] = [have, Date.now()]
+        const from = Math.max(have - AGAIN, 0)
+        if (await up(file.slice(from), `/send/${id}?from=${from}`, (bytes) => sent(from + bytes), signal)) return
+      }
+    } catch (error) {
+      if (error instanceof NoRoom || error instanceof Gone || signal.aborted) throw error
+    }
+    // With the screen off nothing goes on here. That is no time it has lost.
+    if (document.visibilityState === 'hidden') since = Date.now()
+    if (Date.now() - since > LOST_MS) throw new Error('Lost')
+    waits()
+    await new Promise((done) => setTimeout(done, 1500))
+  }
+}
+
+class Gone extends Error {}
+
+/** False if it broke off, whatever the reason. */
+function up(part: Blob, path: string, sent: (bytes: number) => void, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
     // fetch cannot say how far it has got.
     const request = new XMLHttpRequest()
-    sending = request
-    request.open('PUT', `/send?name=${encodeURIComponent(file.name)}`)
-    request.upload.onprogress = (event) => sent(event.loaded)
-    request.onload = () => (request.status === 200 ? resolve((JSON.parse(request.responseText) as { id: string }).id) : reject(new Error(String(request.status))))
-    request.onerror = request.onabort = () => reject(new Error('Stopped'))
-    request.send(file)
+    const stop = (): void => request.abort()
+    // With the Wi-Fi gone it would hope for minutes.
+    let moved = Date.now()
+    const watch = setInterval(() => Date.now() - moved > 25_000 && request.abort(), 2000)
+    request.open('PUT', path)
+    request.upload.onprogress = (event) => {
+      moved = Date.now()
+      sent(event.loaded)
+    }
+    request.onloadend = () => {
+      clearInterval(watch)
+      signal.removeEventListener('abort', stop)
+      resolve(request.status === 200)
+    }
+    signal.addEventListener('abort', stop)
+    request.send(part)
   })
 }
 

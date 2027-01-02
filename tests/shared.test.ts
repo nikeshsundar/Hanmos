@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from 'vitest'
 import { Carrying, TIRED_MS, type Item } from '../src/shared/carry'
-import { describe, numbered, pictureType, safeName, sizeText } from '../src/shared/names'
+import { Pace, describe, farText, numbered, pictureType, safeName, sizeText, timeText } from '../src/shared/names'
 import { DEFAULTS, settingsFrom } from '../src/shared/settings'
 
 const item = (name = 'a.jpg'): Item => ({ id: name, name, size: 1, picture: true, thumb: '' })
@@ -26,6 +26,29 @@ group('carrying', () => {
     hand.lift('pc', [item()], 1000)
     expect(hand.tired(1000 + TIRED_MS - 1)).toBe(false)
     expect(hand.tired(1000 + TIRED_MS)).toBe(true)
+  })
+})
+
+group('a file that takes a while', () => {
+  it('says how far it is, and how long it will take', () => {
+    expect(farText(3_200_000_000, 10_400_000_000, 0)).toBe('3.2 GB of 10.4 GB')
+    expect(farText(3_200_000_000, 10_400_000_000, 30_000_000)).toBe('3.2 GB of 10.4 GB, about 4 minutes left')
+    expect([20, 70, 59 * 60, 3600, 4000, 7100, 7800].map(timeText)).toEqual([
+      'less than a minute', 'about 1 minute', 'about 59 minutes', 'about 1 hour', 'about 1 hour 10 minutes', 'about 2 hours', 'about 2 hours 10 minutes'
+    ])
+  })
+  it('goes by the last half minute', () => {
+    const pace = new Pace()
+    expect(pace.at(0, 0)).toBe(0)
+    expect(pace.at(20_000_000, 1000)).toBe(0)
+    for (let second = 2; second <= 20; second++) pace.at(second * 20_000_000, second * 1000)
+    expect(pace.at(21 * 20_000_000, 21_000)).toBe(20_000_000)
+    let have = 21 * 20_000_000
+    let now = 0
+    for (let second = 22; second <= 80; second++) now = pace.at((have += 5_000_000), second * 1000)
+    expect(now).toBeCloseTo(5_000_000, -5)
+    // It had to begin again.
+    expect(pace.at(0, 81_000)).toBe(0)
   })
 })
 

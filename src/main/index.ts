@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, normalize, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, ClipboardItem, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } from 'electron'
+import { BrowserWindow, ClipboardItem, Menu, Notification, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, net, powerSaveBlocker, protocol, safeStorage, screen, session, shell } from 'electron'
 import type { Code, Ending, Looks, PhoneState, Scene } from '../shared/bridge'
 import { Carrying, type Load } from '../shared/carry'
-import type { GalleryState } from '../shared/gallery'
+import type { GalleryState, Saved } from '../shared/gallery'
 import { describe, pictureType } from '../shared/names'
 import { APP_POLICY } from '../shared/policy'
 import { settingsFrom, type Settings } from '../shared/settings'
@@ -31,6 +31,8 @@ const MOST_FILES = 20
 
 let settings: Settings
 let inbox = ''
+/** Where files from a phone wait, if Downloads is on another disk. Otherwise they would have to be copied from one to the other. */
+let landing = ''
 let layer: BrowserWindow | null = null
 let codeWindow: BrowserWindow | null = null
 let galleryWindow: BrowserWindow | null = null
@@ -68,7 +70,7 @@ let appLinked = false
 let cameToAsk = false
 const knocks = new Knocks(knocked)
 const phones = new Phones(phonesChanged, (id) => id === seen && tellGallery('photos-changed', null))
-const gallery = new Gallery(phones, () => inbox)
+const gallery = new Gallery(phones, arriving)
 /** The phone whose photos are shown. */
 let seen = ''
 let hotkeyWorks = false
@@ -86,6 +88,48 @@ function save(): void {
     renameSync(`${file}.new`, file)
   } catch (error) {
     console.error('Could not save the settings', error)
+  }
+}
+
+function arriving(): string {
+  if (landing) mkdirSync(landing, { recursive: true })
+  return landing || inbox
+}
+
+/** Emptied at the start as well as at the end. A crash must not leave pictures of the screen and half-sent films lying about. */
+function emptyInboxes(): void {
+  for (const one of [inbox, landing]) {
+    try {
+      if (one) rmSync(one, { recursive: true, force: true })
+    } catch (error) {
+      console.error('Could not tidy up', error)
+    }
+  }
+}
+
+function openInboxes(): void {
+  inbox = join(app.getPath('userData'), 'passing')
+  landing = join(app.getPath('downloads'), '.hanmos-arriving')
+  emptyInboxes()
+  mkdirSync(inbox, { recursive: true })
+  try {
+    if (statSync(inbox).dev === statSync(app.getPath('downloads')).dev) landing = ''
+  } catch {
+    // No Downloads just now. Then it does not matter.
+    landing = ''
+  }
+}
+
+/** So many files are on their way. A film takes longer than a PC stays awake that nobody touches. */
+let moving = 0
+let awake = -1
+
+function keepAwake(by: 1 | -1): void {
+  moving += by
+  if (moving > 0 && awake < 0) awake = powerSaveBlocker.start('prevent-app-suspension')
+  else if (moving === 0 && awake >= 0) {
+    powerSaveBlocker.stop(awake)
+    awake = -1
   }
 }
 
@@ -429,6 +473,15 @@ async function landHere(): Promise<void> {
   }
 }
 
+async function savePhotos(ids: unknown): Promise<Saved> {
+  keepAwake(1)
+  try {
+    return await gallery.save(seen, ids, (now) => tellGallery('saving', now), keep)
+  } finally {
+    keepAwake(-1)
+  }
+}
+
 function listen(): void {
   const fromLayer = (event: Electron.IpcMainEvent): boolean => event.sender === layer?.webContents
 
@@ -481,7 +534,7 @@ function listen(): void {
   })
   ipcMain.on('stop-saving', (event) => fromGallery(event) && gallery.stop())
   ipcMain.handle('photos', (event, kind: unknown, before: unknown) => (fromGallery(event) ? gallery.list(seen, kind, before) : null))
-  ipcMain.handle('save-photos', (event, ids: unknown) => (fromGallery(event) ? gallery.save(seen, ids, (now) => tellGallery('saving', now), keep) : null))
+  ipcMain.handle('save-photos', (event, ids: unknown) => (fromGallery(event) ? savePhotos(ids) : null))
 }
 
 // ---- Windows -----------------------------------------------------------------------
@@ -721,20 +774,18 @@ if (!app.requestSingleInstanceLock()) {
     beacon?.close()
     line?.close()
     link?.close()
-    // Screenshots and half-sent files. Everything that landed has been moved out.
-    if (inbox) rmSync(inbox, { recursive: true, force: true })
+    // Everything that landed has been moved out.
+    emptyInboxes()
   })
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
     settings = load()
-    // Emptied now as well as at the end. A crash must not leave pictures of the screen lying about.
-    inbox = join(app.getPath('userData'), 'passing')
-    rmSync(inbox, { recursive: true, force: true })
-    mkdirSync(inbox, { recursive: true })
+    openInboxes()
     picked = new Picked(resource('picked.ps1'))
     link = new Link({
       pages,
-      inbox,
+      inbox: arriving,
+      busy: keepAwake,
       key: () => settings.key,
       hosts: () => ['127.0.0.1', 'localhost', ...addresses().map((one) => one.address)].map((one) => `${one}:${link.port}`),
       state: phoneState,

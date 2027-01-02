@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { copyFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { clipboard, desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
 import { numbered, pictureType } from '../shared/names'
@@ -95,13 +94,24 @@ export async function putDown(item: Held, folder: string): Promise<string> {
   for (let time = 1; time < 1000; time++) {
     const path = join(folder, numbered(item.name, time))
     try {
-      await copyFile(item.path, path, constants.COPYFILE_EXCL)
-      // It is saved. A virus scanner still reading the old one does not change that.
-      await rm(item.path, { force: true }).catch((error: unknown) => console.error('Left behind', error))
-      return path
+      // An empty one, so that nobody else takes the name.
+      await (await open(path, 'wx')).close()
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      continue
     }
+    try {
+      // On the same disk this takes no time and no room, however large it is.
+      await rename(item.path, path)
+    } catch {
+      await copyFile(item.path, path).catch(async (error: unknown) => {
+        await rm(path, { force: true })
+        throw error
+      })
+      // It is saved. A virus scanner still reading the old one does not change that.
+      await rm(item.path, { force: true }).catch((error: unknown) => console.error('Left behind', error))
+    }
+    return path
   }
   throw new Error(`Too many files called ${item.name}`)
 }

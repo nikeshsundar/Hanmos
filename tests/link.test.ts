@@ -17,6 +17,7 @@ let counts: number[]
 let swiped: string[]
 let diskFull: boolean
 let apps: number
+let moving: number
 let knocks: Knocks
 
 interface Answer {
@@ -72,10 +73,12 @@ beforeEach(async () => {
   swiped = []
   diskFull = false
   apps = 0
+  moving = 0
   knocks = new Knocks(() => {})
   link = new Link({
     pages: join(folder, 'pages'),
-    inbox: join(folder, 'inbox'),
+    inbox: () => join(folder, 'inbox'),
+    busy: (by) => (moving += by),
     key: () => key,
     hosts: () => [`127.0.0.1:${link.port}`],
     state: () => ({ holding: holding?.length ?? 0 }),
@@ -215,6 +218,86 @@ describe('sending from the phone', () => {
     one.destroy()
     await until(() => readdirSync(join(folder, 'inbox')).length === 0)
     expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+  })
+})
+
+describe('a file of ten gigabytes', () => {
+  const film = Buffer.from(Array.from({ length: 900_000 }, (_, i) => (i * 7919) >> 3))
+  const expect_ = (...files: { name: string; size: number }[]): Promise<Answer> => ask('POST', '/sending', { body: JSON.stringify({ files }) })
+  const idOf = (answer: Answer, at = 0): string => (JSON.parse(answer.body) as { ids: string[] }).ids[at]!
+  const soFar = async (id: string): Promise<{ have: number; done: boolean }> => JSON.parse((await ask('GET', `/send/${id}`)).body) as { have: number; done: boolean }
+
+  /** Sends so much of it, and then the Wi-Fi is gone. */
+  const begin = async (id: string, bytes: number): Promise<void> => {
+    const one = request({ host: '127.0.0.1', port: link.port, method: 'PUT', path: `/send/${id}?from=0`, headers: { cookie: `hanmos=${KEY}` } })
+    one.on('error', () => {})
+    one.write(film.subarray(0, bytes))
+    const file = (): string | undefined => readdirSync(join(folder, 'inbox')).find((name) => name.startsWith(id))
+    await until(() => file() !== undefined && readFileSync(join(folder, 'inbox', file()!)).length === bytes)
+    one.destroy()
+  }
+
+  it('goes on after a break', async () => {
+    const id = idOf(await expect_({ name: 'film.mp4', size: film.length }))
+    await begin(id, 300_000)
+    expect(await soFar(id)).toEqual({ have: 300_000, done: false })
+    expect((await ask('PUT', `/send/${id}?from=250000`, { body: film.subarray(250_000) })).status).toBe(200)
+    expect(await soFar(id)).toEqual({ have: film.length, done: true })
+    // It has missed that, and sends the end of it once more.
+    expect((await ask('PUT', `/send/${id}?from=850000`, { body: film.subarray(850_000) })).status).toBe(200)
+    expect(await soFar(id)).toEqual({ have: film.length, done: true })
+    expect((await ask('POST', '/lift', { body: JSON.stringify({ ids: [id] }) })).status).toBe(200)
+    expect(lifted).toMatchObject([{ name: 'film.mp4', size: film.length }])
+    expect(readFileSync(lifted![0]!.path).equals(film)).toBe(true)
+    expect(moving).toBe(0)
+  })
+  it('even if the phone has forgotten that it had begun', async () => {
+    const id = idOf(await expect_({ name: 'film.mp4', size: film.length }))
+    await begin(id, 300_000)
+    await until(() => moving === 0)
+    // Two that look the same are still two.
+    const again = await expect_({ name: 'film.mp4', size: film.length }, { name: 'film.mp4', size: film.length })
+    expect(idOf(again)).toBe(id)
+    expect(idOf(again, 1)).not.toBe(id)
+  })
+  it('hears before it begins that there is no room', async () => {
+    const answer = await expect_({ name: 'film.mp4', size: 9e15 })
+    expect(answer.status).toBe(507)
+    const { free, needs } = JSON.parse(answer.body) as { free: number; needs: number }
+    expect(needs).toBe(9e15)
+    expect(free).toBeGreaterThan(0)
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+  })
+  it('does not put two halves of different films together', async () => {
+    const id = idOf(await expect_({ name: 'film.mp4', size: film.length }))
+    await begin(id, 300_000)
+    await until(() => moving === 0)
+    const other = Buffer.from(film.map((one) => one ^ 255))
+    expect((await ask('PUT', `/send/${id}?from=250000`, { body: other.subarray(250_000) })).status).toBe(409)
+    expect(await soFar(id)).toEqual({ have: 0, done: false })
+    expect((await ask('PUT', `/send/${id}?from=0`, { body: other })).status).toBe(200)
+  })
+  it('leaves nothing behind when the phone does not want it any more', async () => {
+    const id = idOf(await expect_({ name: 'film.mp4', size: film.length }))
+    await begin(id, 300_000)
+    expect((await ask('POST', '/unsend', { body: JSON.stringify({ ids: [id] }) })).status).toBe(200)
+    expect(readdirSync(join(folder, 'inbox'))).toEqual([])
+    expect((await ask('GET', `/send/${id}`)).status).toBe(404)
+    expect((await ask('PUT', `/send/${id}?from=0`, { body: 'x' })).status).toBe(404)
+  })
+  it('is fetched in parts, if the browser wants that', async () => {
+    writeFileSync(join(folder, 'film.mp4'), film)
+    holding = [held('film.mp4', join(folder, 'film.mp4'))]
+    await ask('POST', '/catch')
+    const whole = await ask('GET', '/file/one')
+    expect([whole.status, whole.headers['accept-ranges'], whole.headers['content-length']]).toEqual([200, 'bytes', String(film.length)])
+    const mark = String(whole.headers['etag'])
+    const rest = await ask('GET', '/file/one', { headers: { range: 'bytes=899990-', 'if-range': mark } })
+    expect([rest.status, rest.headers['content-range'], rest.headers['content-length']]).toEqual([206, 'bytes 899990-899999/900000', '10'])
+    expect((await ask('GET', '/file/one', { headers: { range: 'bytes=5-9' } })).headers['content-length']).toBe('5')
+    expect((await ask('GET', '/file/one', { headers: { range: 'bytes=900000-' } })).status).toBe(416)
+    // It has been changed in between: all of it, and not two halves.
+    expect((await ask('GET', '/file/one', { headers: { range: 'bytes=10-', 'if-range': '"old"' } })).status).toBe(200)
   })
 })
 

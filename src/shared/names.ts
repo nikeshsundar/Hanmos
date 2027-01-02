@@ -39,7 +39,38 @@ export function sizeText(bytes: number): string {
     size /= 1000
     unit++
   }
-  return `${size < 9.95 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`
+  // Of something that large, a tenth is still a lot.
+  return `${size < 9.95 || (unit === 2 && size < 99.95) ? size.toFixed(1) : Math.round(size)} ${units[unit]}`
+}
+
+/** How far it is, and how long the rest will take. Empty as long as nobody can tell. */
+export function farText(have: number, of: number, perSecond: number): string {
+  const far = `${sizeText(have)} of ${sizeText(of)}`
+  return perSecond > 0 ? `${far}, ${timeText((of - have) / perSecond)} left` : far
+}
+
+export function timeText(seconds: number): string {
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 1) return 'less than a minute'
+  if (minutes < 60) return `about ${minutes} minute${minutes === 1 ? '' : 's'}`
+  const [hours, rest] = [Math.floor(minutes / 60), Math.round((minutes % 60) / 10) * 10]
+  if (rest === 60) return `about ${hours + 1} hours`
+  return `about ${hours} hour${hours === 1 ? '' : 's'}${rest ? ` ${rest} minutes` : ''}`
+}
+
+/** How fast it goes, as it was during the last half minute. Sleeping and waiting count too. */
+export class Pace {
+  private seen: { at: number; have: number }[] = []
+
+  /** In bytes each second. 0: it is too early to say. */
+  at(have: number, now: number): number {
+    const { seen } = this
+    if (seen.length > 0 && have < seen.at(-1)!.have) seen.length = 0
+    if (seen.length === 0 || now - seen.at(-1)!.at >= 500) seen.push({ at: now, have })
+    while (seen.length > 2 && now - seen[1]!.at > 30_000) seen.shift()
+    const [first] = seen
+    return now - first!.at < 3000 ? 0 : ((have - first!.have) / (now - first!.at)) * 1000
+  }
 }
 
 const PICTURES: Record<string, string> = {
