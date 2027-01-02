@@ -23,3 +23,6 @@ class PcKeys private constructor() {
         val other by lazy { PcKeys() }
     }
 }
+
+/** Gives nothing. A text does not ask it. */
+object Nobody : android.content.ContentResolver(null)

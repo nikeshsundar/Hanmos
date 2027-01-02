@@ -263,8 +263,10 @@ class LinkService : Service() {
     private fun hear(from: Line, said: JSONObject) {
         when {
             said.has("ask") -> {
-                // Woken by the PC. The phone would be asleep again before the photo is out.
-                val hold = hold(if (said.optString("ask") == "file") 10 * 60_000L else 30_000L)
+                // Woken by the PC. The phone would be asleep again before the photo is out. A long film is out when it is out.
+                val film = said.optString("ask") == "file"
+                val hold = hold(if (film) 12 * 60 * 60_000L else 30_000L)
+                val wifi = if (film) Sending.fastWifi(this).apply { acquire() } else null
                 try {
                     hands.execute {
                         try {
@@ -272,10 +274,12 @@ class LinkService : Service() {
                         } catch (why: Exception) {
                             Log.i(TAG, "No answer: $why")
                         } finally {
+                            wifi?.release()
                             if (hold.isHeld) hold.release()
                         }
                     }
                 } catch (_: RejectedExecutionException) {
+                    wifi?.release()
                     hold.release()
                 }
             }
@@ -312,7 +316,8 @@ class LinkService : Service() {
         when (what) {
             "thumb" -> to.reply(id, gallery.thumb(photo))
             "view" -> to.reply(id, gallery.view(photo))
-            "file" -> gallery.open(photo)?.use { to.reply(id, photo, it) } ?: to.reply(id, null)
+            // The PC may have the beginning of it already.
+            "file" -> to.reply(id, photo, said.optLong("from")) { gallery.open(photo) }
             else -> to.reply(id, null)
         }
     }
@@ -468,14 +473,18 @@ private class Line(val pc: Pc, context: Context) {
         })
     }
 
-    /** As it is, however large. */
-    fun reply(id: String, photo: Photo, from: InputStream) = finish(open("POST", "/reply/$id").also {
+    /** As it is, however large, from the byte [at] on. If it breaks off later, the PC asks for the rest itself. */
+    fun reply(id: String, photo: Photo, at: Long, from: () -> InputStream?) = twice { from()?.use { reply(id, photo, at, it) } ?: reply(id, null) }
+
+    private fun reply(id: String, photo: Photo, at: Long, from: InputStream) = finish(open("POST", "/reply/$id").also {
+        from.jump(at)
+        it.setRequestProperty("X-From", at.toString())
         it.setRequestProperty("X-Hanmos", "ok")
         it.setRequestProperty("X-Name", URLEncoder.encode(photo.name, "UTF-8").replace("+", "%20"))
         it.setRequestProperty("X-Size", photo.size.toString())
         it.setChunkedStreamingMode(64 * 1024)
         it.doOutput = true
-        it.outputStream.use { to -> from.copyTo(to, 64 * 1024) }
+        pour(from, it)
     })
 
     fun fetch(path: String, into: File) {

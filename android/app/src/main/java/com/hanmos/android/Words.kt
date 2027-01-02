@@ -3,8 +3,7 @@ package com.hanmos.android
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** The largest file the PC takes, in bytes, and how many at once. The same as in src/shared and src/main/link.ts. */
-const val LARGEST = 2_000_000_000L
+/** How many files the PC takes at once. The same as in src/main/link.ts. */
 const val MOST = 20
 /** More than this goes over as a file. As in src/shared/words.ts, and so is everything about texts here. */
 const val LONGEST_TEXT = 100_000
@@ -21,7 +20,38 @@ fun sizeText(bytes: Long): String {
         size /= 1000
         unit++
     }
-    return (if (size < 9.95) String.format(Locale.ROOT, "%.1f", size) else size.roundToInt().toString()) + " " + units[unit]
+    // Of something that large, a tenth is still a lot.
+    return (if (size < 9.95 || unit == 2 && size < 99.95) String.format(Locale.ROOT, "%.1f", size) else size.roundToInt().toString()) + " " + units[unit]
+}
+
+/** How far it is, and how long the rest will take. Like farText in src/shared/names.ts. */
+fun farText(have: Long, of: Long, perSecond: Double): String {
+    val far = "${sizeText(have)} of ${sizeText(of)}"
+    return if (perSecond > 0) "$far, ${timeText((of - have) / perSecond)} left" else far
+}
+
+fun timeText(seconds: Double): String {
+    val minutes = (seconds / 60).roundToInt()
+    if (minutes < 1) return "less than a minute"
+    if (minutes < 60) return "about $minutes minute${if (minutes == 1) "" else "s"}"
+    val (hours, rest) = minutes / 60 to (minutes % 60 / 10.0).roundToInt() * 10
+    if (rest == 60) return "about ${hours + 1} hours"
+    return "about $hours hour${if (hours == 1) "" else "s"}${if (rest > 0) " $rest minutes" else ""}"
+}
+
+/** How fast it goes, as it was during the last half minute. Waiting counts too. */
+class Pace {
+    private val seen = ArrayDeque<Pair<Long, Long>>()
+
+    /** In bytes each second. 0: it is too early to say. */
+    @Synchronized
+    fun at(have: Long, now: Long): Double {
+        if (seen.isNotEmpty() && have < seen.last().second) seen.clear()
+        if (seen.isEmpty() || now - seen.last().first >= 500) seen.addLast(now to have)
+        while (seen.size > 2 && now - seen[1].first > 30_000) seen.removeFirst()
+        val (began, had) = seen.first()
+        return if (now - began < 3000) 0.0 else (have - had) * 1000.0 / (now - began)
+    }
 }
 
 fun shortName(name: String): String = if (name.length > 40) "${name.take(26)}…${name.takeLast(12)}" else name

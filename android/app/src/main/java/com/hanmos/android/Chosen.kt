@@ -12,14 +12,14 @@ import java.io.InputStream
 import kotlin.math.max
 
 /** One photo or file on its way, or a text that was copied. */
-class Chosen private constructor(private val uri: Uri?, val name: String, /** -1 if nobody knows. */ val size: Long, private val kind: String, private val text: String? = null) {
+class Chosen private constructor(val uri: Uri?, val name: String, /** -1 if nobody knows. */ val size: Long, private val kind: String, private val text: String? = null) {
     /** Goes onto the PC's clipboard and nowhere else. */
     val isText get() = text != null && text.length <= LONGEST_TEXT
 
     /** Null if the app it came from has changed its mind. */
     fun open(from: ContentResolver): InputStream? = text?.byteInputStream() ?: try { from.openInputStream(uri!!) } catch (_: Exception) { null }
 
-    /** What the PC calls it, once it is there. It need not go up a second time. */
+    /** What the PC calls it, once it has heard of it. What is there need not go up a second time. */
     @Volatile var id: String? = null
 
     /** A small version to show. Null for what is not a picture, or cannot be read as one. */

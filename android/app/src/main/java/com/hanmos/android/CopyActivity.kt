@@ -66,10 +66,18 @@ class CopyActivity : Activity() {
             Toast.makeText(app, R.string.nothing_copied, Toast.LENGTH_LONG).show()
             return finish()
         }
-        if (all.none { it.isText }) Toast.makeText(app, R.string.copy_on_its_way, Toast.LENGTH_SHORT).show()
+        if (all.none { it.isText }) {
+            Toast.makeText(app, R.string.copy_on_its_way, Toast.LENGTH_SHORT).show()
+            // A film takes longer than anybody can stay here.
+            Sending(app, pc, all).start()
+            return finish()
+        }
         thread {
             val text = try {
-                if (upload(app, pc, all)) app.getString(R.string.copy_done, pc.name) else app.getString(R.string.sent_title)
+                val find = { looking: Boolean -> if (looking) findAgain(pc, app) { true }?.let { Way(it, wayTo(it.host, app)) } else null }
+                val (there, paste) = Courier(Link(pc, wayTo(pc.host, app)), find, { it.open(app.contentResolver) }, patience = 0) { _, _ -> }.bring(all)
+                Kept(app).update(there)
+                if (paste) app.getString(R.string.copy_done, pc.name) else app.getString(R.string.sent_title)
             } catch (why: Refused) {
                 app.getString(if (why.status == 401) R.string.scan_forgotten else R.string.full_lead)
             } catch (_: IOException) {
@@ -83,18 +91,5 @@ class CopyActivity : Activity() {
         // Nobody can touch what is under it while it is there. But without the
         // other part of the app at work, Android may stop this one as soon as it is gone.
         if (LinkService.now != LinkService.State.OFF) finish()
-    }
-
-    private fun upload(app: Context, pc: Pc, all: List<Chosen>): Boolean {
-        val link = Link(pc, wayTo(pc.host, app))
-        try {
-            link.hello()
-        } catch (why: IOException) {
-            if (why is Refused) throw why
-            val there = findAgain(pc, app) { true } ?: throw why
-            Kept(app).update(there)
-            link.moveTo(there, wayTo(there.host, app))
-        }
-        return link.swipe(all.mapNotNull { one -> one.open(app.contentResolver)?.use { link.send(one.name, it, one.isText) {} } })
     }
 }

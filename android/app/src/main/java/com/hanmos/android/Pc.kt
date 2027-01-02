@@ -33,8 +33,11 @@ data class Pc(val host: String, val line: Int, val pin: String, /** What the PC 
     }
 }
 
-/** The PC heard it and said no. */
-class Refused(val status: Int) : IOException("The PC said $status")
+/** The PC heard it and said no. [said]: and why, if it did. */
+class Refused(val status: Int, val said: JSONObject? = null) : IOException("The PC said $status")
+
+/** What is being sent cannot be read any further here. The PC has nothing to do with it. */
+class Unreadable(val name: String, why: Throwable? = null) : Exception(name, why)
 
 /** A Hanmos from before the line was encrypted. */
 class TooOld : IOException("The PC has no line for this app")
@@ -47,6 +50,9 @@ class Knock(val id: String, val number: Int)
 
 /** Nothing has moved for too long. */
 private const val STUCK_MS = 25_000L
+
+/** So much is sent once more after a break, for the PC to see that it is still the same file. As in src/main/arrival.ts. */
+const val AGAIN = 65_536L
 
 /**
  * One conversation with the PC (src/main/line.ts), over the Wi-Fi both are on.
@@ -64,9 +70,16 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
 
     fun stop() {
         stopped = true
+        cut()
+    }
+
+    /** What is going on now ends at once. The next thing can begin. */
+    fun cut() {
+        torn = true
         // Closing it may wait for the network too, and a finger is waiting for the button.
         line?.let { thread { it.disconnect() } }
     }
+    @Volatile private var torn = false
 
     /** Sending has no time limit of its own: with the Wi-Fi gone it would wait for a quarter of an hour. */
     fun isStuck(now: Long): Boolean = movedAt != 0L && now - movedAt > STUCK_MS
@@ -110,9 +123,28 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
     /** It will not come back. The PC can forget its key. */
     fun bye() { ask("POST", "/bye") }
 
-    /** Sends one file up, where it waits. Answers what the PC calls it. */
-    fun send(name: String, from: InputStream, text: Boolean = false, moved: (Long) -> Unit): String {
-        val path = "/send?name=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20") + if (text) "&text" else ""
+    /** Sends a text or a small file up, where it waits. Answers what the PC calls it. */
+    fun send(name: String, from: InputStream, text: Boolean = false, moved: (Long) -> Unit): String =
+        up("/send?name=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20") + if (text) "&text" else "", from, moved).getString("id")
+
+    /** Says which files are coming, before the first byte of them. Answers what the PC calls them. Refused with 507: it has no room for that. */
+    fun expect(files: List<Pair<String, Long>>): List<String> {
+        val all = JSONArray()
+        for ((name, size) in files) all.put(JSONObject().put("name", name).put("size", size))
+        val ids = ask("POST", "/sending") { write(it, JSONObject().put("files", all)) }.getJSONArray("ids")
+        return List(files.size) { ids.getString(it) }
+    }
+
+    /** How much of it the PC has. Null: all of it. */
+    fun soFar(id: String): Long? = ask("GET", "/send/$id").let { if (it.optBoolean("done")) null else it.getLong("have") }
+
+    /** Goes on with a file. [from] begins at the byte [at]. */
+    fun goOn(id: String, at: Long, from: InputStream, moved: (Long) -> Unit) { up("/send/$id?from=$at", from) { moved(at + it) } }
+
+    /** They are not wanted there after all. */
+    fun unsend(ids: List<String>) { ask("POST", "/unsend") { write(it, JSONObject().put("ids", JSONArray(ids))) } }
+
+    private fun up(path: String, from: InputStream, moved: (Long) -> Unit): JSONObject {
         try {
             return ask("PUT", path) { line ->
                 // In pieces, not so many bytes: what a gallery says about the size of a photo is not always true.
@@ -120,19 +152,11 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
                 line.doOutput = true
                 line.setRequestProperty("Content-Type", "application/octet-stream")
                 movedAt = System.currentTimeMillis()
-                line.outputStream.use { to ->
-                    val part = ByteArray(64 * 1024)
-                    var sent = 0L
-                    while (true) {
-                        val count = from.read(part)
-                        if (count < 0) break
-                        to.write(part, 0, count)
-                        sent += count
-                        movedAt = System.currentTimeMillis()
-                        moved(sent)
-                    }
+                pour(from, line) {
+                    movedAt = System.currentTimeMillis()
+                    moved(it)
                 }
-            }.getString("id")
+            }
         } finally {
             movedAt = 0
         }
@@ -140,7 +164,7 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
 
     /** Off the screen and onto the PC. It has all arrived when this comes back. Answers whether Ctrl+V pastes it there. */
     fun swipe(ids: List<String>): Boolean =
-        // The PC copies them first, and a virus scanner may want to read along.
+        // If Downloads is on another disk the PC has to copy them, and a virus scanner may want to read along.
         ask("POST", "/swipe", 300_000) { write(it, JSONObject().put("ids", JSONArray(ids))) }.optBoolean("paste")
 
     private fun write(line: HttpURLConnection, what: JSONObject) {
@@ -153,6 +177,7 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
 
     private fun ask(method: String, path: String, wait: Int = 20_000, say: (HttpURLConnection) -> Unit = {}): JSONObject {
         val line = guard.guard(open(URL("https://${pc.host}:${pc.line}$path")))
+        torn = false
         this.line = line
         try {
             if (stopped) throw IOException("Stopped")
@@ -164,15 +189,49 @@ class Link(private var pc: Pc, private var open: (URL) -> HttpURLConnection) {
             if (pc.key.isNotEmpty()) line.setRequestProperty("Authorization", "Hanmos ${pc.phone}.${pc.key}")
             say(line)
             val status = line.responseCode
-            if (status != 200) throw Refused(status)
+            if (status != 200) throw Refused(status, if (status == 507) runCatching { JSONObject(line.errorStream.use { it.readBytes() }.decodeToString()) }.getOrNull() else null)
             return JSONObject(line.inputStream.use { it.readBytes() }.decodeToString())
         } catch (why: RuntimeException) {
-            // [stop] closed the line in the middle of it, and the line stumbles over that now and then.
-            throw if (stopped) IOException("Stopped", why) else why
+            // [cut] closed the line in the middle of it, and the line stumbles over that now and then.
+            throw if (torn || stopped) IOException("Stopped", why) else why
         } finally {
             this.line = null
             line.disconnect()
         }
+    }
+}
+
+/**
+ * All of it. If it cannot be read to the end, the line is cut and not closed:
+ * the PC would take the half it has for the whole file.
+ */
+fun pour(from: InputStream, line: HttpURLConnection, moved: (Long) -> Unit = {}) {
+    val part = ByteArray(64 * 1024)
+    var sent = 0L
+    val to = line.outputStream
+    try {
+        while (true) {
+            val count = try { from.read(part) } catch (why: IOException) { throw Unreadable("", why) }
+            if (count < 0) break
+            to.write(part, 0, count)
+            sent += count
+            moved(sent)
+        }
+    } catch (why: Exception) {
+        line.disconnect()
+        throw why
+    }
+    to.close()
+}
+
+/** Past the first [count] bytes. A file jumps there. What comes from a cloud has to be read. */
+fun InputStream.jump(count: Long) {
+    var left = count
+    while (left > 0) {
+        val gone = skip(left)
+        // At the end, or it does not feel like it just now.
+        if (gone <= 0 && read() < 0) return
+        left -= maxOf(gone, 1)
     }
 }
 

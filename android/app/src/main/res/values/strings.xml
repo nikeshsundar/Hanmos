@@ -69,7 +69,12 @@
     <string name="cancel_button">Cancel</string>
 
     <string name="sending_title">On its way</string>
+    <string name="sending_far">%1$s\n%2$s. You can close Hanmos, it goes on by itself.</string>
+    <string name="sending_waits">The Wi-Fi has dropped. It goes on from here when it is back.</string>
     <string name="stop_button">Stop</string>
+    <string name="channel_sending">On its way to your PC</string>
+    <string name="note_sending">Sending %1$s</string>
+    <string name="note_waits">Waiting for the Wi-Fi: %1$s</string>
     <string name="sent_title">It is on your PC</string>
     <string name="sent_lead">%1$s is in Downloads.</string>
     <string name="sent_many_lead">%1$s are in Downloads.</string>
@@ -80,10 +85,11 @@
 
     <string name="lost_title">That did not get through</string>
     <string name="lost_lead">Check that Hanmos is running and both are on the same Wi-Fi. Then swipe again.</string>
+    <string name="lost_more_lead">Check that Hanmos is running and both are on the same Wi-Fi. Then swipe again. It goes on where it stopped.</string>
+    <string name="no_room">It needs %1$s, and your PC has only %2$s left. Make some room there, then swipe again.</string>
     <string name="full_lead">Your PC could not save it in Downloads. Is its disk full? Then swipe again.</string>
     <string name="unreadable_lead">This phone would not open %1$s. Choose it once more.</string>
 
-    <string name="heavy">%1$s is too big to carry. %2$s is the most.</string>
     <string name="not_a_file">There was nothing in it that can be sent.</string>
     <string name="first_of">The first %1$d of %2$d: %3$s</string>
     <string name="and_more">%1$s and %2$d more</string>

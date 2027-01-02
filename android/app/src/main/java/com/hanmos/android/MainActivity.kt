@@ -46,10 +46,19 @@ class MainActivity : Activity() {
     private lateinit var kept: Kept
     private var pc: Pc? = null
     private var chosen: List<Chosen> = emptyList()
+        set(those) {
+            // What was sent halfway and is not wanted any more only takes up room on the PC.
+            val ids = field.filter { it !in those }.mapNotNull { it.id }
+            val from = pc
+            field = those
+            if (ids.isNotEmpty() && from != null) applicationContext.let { thread { runCatching { Link(from, wayTo(from.host, it)).unsend(ids) } } }
+        }
     /** Said above the files that lie there, when there were more than fit. */
     private var words = ""
-    /** What is being sent or asked now, if anything. */
+    /** The PC that is being asked now, if any. */
     private var job: Link? = null
+    /** That, or something is on its way. */
+    private val busy get() = job != null || Sending.shown != null
     /** Shared from another app before there was a PC, or while something else was on its way. */
     private var waiting: List<Uri> = emptyList()
     private var waitingText: String? = null
@@ -80,7 +89,7 @@ class MainActivity : Activity() {
         if (state == null && intent.action == Intent.ACTION_MAIN) open()
         kept = Kept(this)
         pc = kept.pc
-        if (kept.isOld) look(R.string.relink) else ready()
+        if (kept.isOld) look(R.string.relink) else if (pc != null && Sending.shown != null) follow() else ready()
         // Opened again from the list of recent apps, it still carries what was shared the last time.
         if (state == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
     }
@@ -96,12 +105,15 @@ class MainActivity : Activity() {
         LinkService.changed = ::check
         LinkService.run(this)
         if (looking) callOut()
+        Sending.seen = ::moved
+        SendService.hush(this)
+        Sending.shown?.let(::moved)
     }
 
     /** The PC may have moved, or forgotten this phone, and the other half of the app has noticed it first. */
     private fun check() {
         val known = kept.pc
-        if (known != pc && job == null) {
+        if (known != pc && !busy) {
             pc = known
             if (known == null && !looking) return look(R.string.scan_forgotten)
         }
@@ -110,6 +122,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         LinkService.changed = null
+        Sending.seen = null
         search?.stop()
         super.onStop()
     }
@@ -161,15 +174,15 @@ class MainActivity : Activity() {
         rows.removeAllViews()
         rows.visibility = View.GONE
         title.setText(heading)
+        findViewById<View>(R.id.words).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         lead.text = text
         for ((button, press) in listOf(first to one, second to two, third to three)) {
             button.visibility = if (press == null) View.GONE else View.VISIBLE
             if (press != null) button.setText(press.text)
             button.setOnClickListener { press?.does?.invoke() }
         }
-        val busy = job != null
-        // A phone that goes to sleep takes its Wi-Fi with it.
-        window.run { if (busy) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        // A phone that goes to sleep takes its Wi-Fi with it. What is being sent goes on even then, see [Sending].
+        window.run { if (job != null) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val name = pc?.name.orEmpty()
         pcName.text = name
         pcName.contentDescription = getString(R.string.pc_button, name)
@@ -212,10 +225,11 @@ class MainActivity : Activity() {
     /** The swipe is what to do here, so the button is the quiet one. */
     private fun lying() = show(R.string.lying_title, words, two = Press(R.string.cancel_button, ::cancel))
 
-    private fun cancel() = if (shared) finish() else ready()
-
-    private fun describe(all: List<Chosen>): String =
-        shortName(all.first().name).let { if (all.size == 1) it else getString(R.string.and_more, it, all.size - 1) }
+    private fun cancel() {
+        if (!shared) return ready()
+        chosen = emptyList()
+        finish()
+    }
 
     // ---- The PC ------------------------------------------------------------------------
 
@@ -527,7 +541,7 @@ class MainActivity : Activity() {
     }
 
     private fun take(uris: List<Uri>) {
-        if (job != null || pc == null) {
+        if (busy || pc == null) {
             waiting = uris
             waitingText = null
             return
@@ -541,7 +555,7 @@ class MainActivity : Activity() {
     }
 
     private fun take(text: String, secret: Boolean = false) {
-        if (job != null || pc == null) {
+        if (busy || pc == null) {
             waitingText = text
             waiting = emptyList()
             return
@@ -563,7 +577,7 @@ class MainActivity : Activity() {
     /** Android only lets an app look at what was copied while it is in front. */
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has)
-        if (has && pc != null && job == null && !coming && !looking && !about && title.text != getString(R.string.photos_title) && chosen.isEmpty()) paste(asked = false)
+        if (has && pc != null && !busy && !coming && !looking && !about && title.text != getString(R.string.photos_title) && chosen.isEmpty()) paste(asked = false)
     }
 
     /** Lays what was copied on the table. Not [asked] for: only if it is news, and not a password. */
@@ -589,19 +603,13 @@ class MainActivity : Activity() {
 
     private fun lay(all: List<Chosen>, those: List<Print>, asked: Int) {
         coming = false
-        if (isDestroyed || job != null) return
+        if (isDestroyed || busy) return
         if (all.isEmpty()) return ready()
-        val heavy = all.find { it.size > LARGEST }
-        if (heavy != null) {
-            ready()
-            lead.text = getString(R.string.heavy, shortName(heavy.name), sizeText(LARGEST))
-            return
-        }
         chosen = all
         prints = those
         val size = all.sumOf { maxOf(it.size, 0) }
         if (all.first().isText) words = getString(if (those.first().kind == "LINK") R.string.copied_link else R.string.copied_text)
-        else words = describe(all) + if (all.all { it.size >= 0 }) ", ${sizeText(size)}" else ""
+        else words = describe(this, all) + if (all.all { it.size >= 0 }) ", ${sizeText(size)}" else ""
         if (asked > MOST) words = getString(R.string.first_of, MOST, asked, words)
         layAgain()
     }
@@ -616,98 +624,71 @@ class MainActivity : Activity() {
     /** Swiped off the top. The table has shown it leaving; this makes it true. */
     private fun send() {
         val to = pc ?: return look()
-        val all = chosen
-        val began = SystemClock.uptimeMillis()
-        val link = Link(to, wayTo(to.host, this))
-        job = link
-        val known = all.none { it.size < 0 }
-        table.progress(if (known) 0f else -1f)
-        show(R.string.sending_title, words, two = Press(R.string.stop_button) { link.stop() })
-        watch(link)
-        thread {
-            val answer = runCatching {
-                val now = try {
-                    link.hello()
-                } catch (why: IOException) {
-                    // Also if it was a no: another PC may live at that address now.
-                    val there = (if (link.stopped) null else findAgain(to, this) { !link.stopped }) ?: throw why
-                    link.moveTo(there, wayTo(there.host, this))
-                    link.hello()
-                }
-                now to upload(link, all) { if (known) table.post { if (job === link) table.progress(it) } }
-            }
+        val one = Sending(applicationContext, to, chosen, prints, words)
+        Sending.shown = one
+        one.start()
+        onItsWay(one)
+    }
+
+    /** Opened again, and it is still on its way, or has got there in the meantime. */
+    private fun follow() {
+        val one = Sending.shown!!
+        chosen = one.all
+        prints = one.prints
+        words = one.words
+        table.onTheirWay(prints)
+        onItsWay(one)
+    }
+
+    private fun onItsWay(one: Sending) {
+        table.progress(one.part)
+        show(R.string.sending_title, words, two = Press(R.string.stop_button, one::stop))
+    }
+
+    private fun moved(one: Sending) {
+        if (one !== Sending.shown) return
+        if (one.end != null) {
             // The print needs its time to leave and to arrive, however fast the Wi-Fi is.
-            Thread.sleep(maxOf(0, LEAVE_MS - (SystemClock.uptimeMillis() - began)))
-            runOnUiThread { sent(link, all, answer) }
+            table.postDelayed({ if (Sending.shown === one && Sending.seen != null) sent(one) }, maxOf(0, one.began + LEAVE_MS - SystemClock.uptimeMillis()))
+            return
         }
-    }
-
-    /** Answers whether Ctrl+V pastes it on the PC. */
-    private fun upload(link: Link, all: List<Chosen>, moved: (Float) -> Unit): Boolean {
-        val total = all.sumOf { maxOf(it.size, 0) }.coerceAtLeast(1)
-        // Those that got there the last time are still there, unless the PC has thrown them away.
-        for (again in listOf(false, true)) {
-            if (again) all.forEach { it.id = null }
-            var done = 0L
-            for (one in all) {
-                if (one.id == null) {
-                    val from = one.open(contentResolver) ?: throw Unreadable(one.name)
-                    one.id = from.use { link.send(one.name, it, one.isText) { sent -> moved((done + sent).toFloat() / total) } }
-                }
-                done += maxOf(one.size, 0)
-                moved(done.toFloat() / total)
-            }
-            try {
-                return link.swipe(all.map { it.id!! })
-            } catch (no: Refused) {
-                if (no.status != 404 || again) throw no
-            }
+        table.progress(one.part)
+        if (one.waits) lead.setText(R.string.sending_waits)
+        else if (one.isLong) {
+            val now = SystemClock.uptimeMillis()
+            if (now - farAt < 1000) return
+            farAt = now
+            // Nobody wants to have that read out every second. Who asks the table hears how far it is.
+            findViewById<View>(R.id.words).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+            lead.text = getString(R.string.sending_far, describe(this, one.all), one.far)
         }
-        return false
+        else if (lead.text.toString() == getString(R.string.sending_waits)) lead.text = words
     }
 
-    private class Unreadable(val name: String) : Exception()
+    private var farAt = 0L
 
-    /** Stops it when the Wi-Fi has gone. Android would go on hoping for a quarter of an hour. */
-    private fun watch(link: Link) {
-        table.postDelayed({
-            if (job !== link) return@postDelayed
-            if (link.isStuck(System.currentTimeMillis())) {
-                stuck = true
-                link.stop()
-            } else watch(link)
-        }, 2000)
-    }
-    private var stuck = false
-
-    private fun sent(link: Link, all: List<Chosen>, answer: Result<Pair<Pc, Boolean>>) {
-        job = null
-        val byHand = link.stopped && !stuck
-        stuck = false
+    private fun sent(one: Sending) {
+        Sending.shown = null
         if (isDestroyed) return
-        answer.onSuccess { (there, paste) ->
+        one.end!!.onSuccess { (there, paste) ->
             // It may have been given another name.
             if (there != pc) remember(there)
+            // They are in Downloads, and nobody has to clear them away.
+            one.all.forEach { it.id = null }
             chosen = emptyList()
             if (waiting.isNotEmpty() || waitingText != null) return takeWaiting()
             table.sent()
-            val saved = getString(if (all.size == 1) R.string.sent_lead else R.string.sent_many_lead, describe(all))
-            show(R.string.sent_title, if (!paste) saved else if (all.first().isText) getString(R.string.sent_paste) else getString(R.string.sent_paste_too, saved), Press(R.string.another_button, ::choosePhotos), Press(R.string.done_button, ::cancel))
+            show(R.string.sent_title, landed(this, one.all, paste), Press(R.string.another_button, ::choosePhotos), Press(R.string.done_button, ::cancel))
         }.onFailure { why ->
             if (why is Refused && why.status == 401) {
                 remember(null)
                 return look(R.string.scan_forgotten)
             }
-            table.comeBack(upset = !byHand)
-            if (byHand) return lying()
-            val text = when {
-                why is Unreadable -> getString(R.string.unreadable_lead, shortName(why.name))
-                why is Refused && why.status == 507 -> getString(R.string.full_lead)
-                else -> getString(R.string.lost_lead)
-            }
+            table.comeBack(upset = !one.stopped)
+            if (one.stopped) return lying()
             // It was looked for already. Perhaps it is another PC now, or another Wi-Fi.
             val again = if (why is Refused || why is Unreadable) null else Press(R.string.connect_again_button) { look() }
-            show(R.string.lost_title, text, again, Press(R.string.cancel_button, ::cancel))
+            show(R.string.lost_title, lost(this, one, why), again, Press(R.string.cancel_button, ::cancel))
         }
     }
 

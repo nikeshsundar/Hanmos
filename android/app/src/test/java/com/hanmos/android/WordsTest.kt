@@ -12,7 +12,7 @@ class WordsTest {
         assertEquals("48 KB", sizeText(48_000))
         assertEquals("1.0 MB", sizeText(999_900))
         assertEquals("2.4 MB", sizeText(2_400_000))
-        assertEquals("2.0 GB", sizeText(LARGEST))
+        assertEquals("2.0 GB", sizeText(2_000_000_000L))
     }
 
     @Test fun `an ending is short and at the end`() {
@@ -85,5 +85,24 @@ class CopiedTest {
         assertEquals(listOf("see", "https://ex", "ample.com"), lines("see https://example.com"))
         assertEquals(listOf("👋".repeat(10), "👋"), lines("👋".repeat(11)))
         assertTrue(lines("word ".repeat(5000), most = 12).size < 20)
+    }
+
+    @Test fun `says how long it will take as the PC does`() {
+        assertEquals("3.2 GB of 10.4 GB", farText(3_200_000_000, 10_400_000_000, 0.0))
+        assertEquals("3.2 GB of 10.4 GB, about 4 minutes left", farText(3_200_000_000, 10_400_000_000, 30e6))
+        assertEquals(
+            listOf("less than a minute", "about 1 minute", "about 59 minutes", "about 1 hour", "about 1 hour 10 minutes", "about 2 hours", "about 2 hours 10 minutes"),
+            listOf(20.0, 70.0, 59 * 60.0, 3600.0, 4000.0, 7100.0, 7800.0).map(::timeText)
+        )
+    }
+
+    @Test fun `goes by the last half minute`() {
+        val pace = Pace()
+        for (second in 0..20L) pace.at(second * 20_000_000, second * 1000)
+        assertEquals(20e6, pace.at(21 * 20_000_000L, 21_000), 1.0)
+        var now = 0.0
+        for (second in 22..80L) now = pace.at(21 * 20_000_000L + (second - 21) * 5_000_000, second * 1000)
+        assertEquals(5e6, now, 1e5)
+        assertEquals(0.0, pace.at(0, 81_000), 0.0)
     }
 }

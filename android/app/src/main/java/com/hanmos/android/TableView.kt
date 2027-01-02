@@ -159,6 +159,16 @@ class TableView(context: Context, attributes: AttributeSet?) : View(context, att
         show(Shows.PRINTS)
     }
 
+    /** They have left already: the app was closed and is opened again in the middle of it. */
+    fun onTheirWay(those: List<Print>) {
+        cards = those.take(3).mapIndexed { i, print -> Card(print, i) }
+        gone = emptyList()
+        level.snap(0f)
+        pcAway.snap(0f)
+        pcSize.snap(1f)
+        show(Shows.SENDING)
+    }
+
     /** It did not get through, so they come back down from where they went. [upset]: not because someone asked for it. */
     fun comeBack(upset: Boolean) {
         cards = cards.map { Card(it.print, it.order) }
