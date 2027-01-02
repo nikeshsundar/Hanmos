@@ -115,6 +115,17 @@ class CourierTest {
         assertEquals(film.size.toInt(), here["file0"]!!.size())
     }
 
+    @Test fun `goes on over the new Wi-Fi even if the router swallows the search`() {
+        cuts += 400_000
+        var wifi = 1
+        var asked = 0
+        // Android gives a Wi-Fi that comes back a new number, and nothing gets through by the old one any more.
+        fun over(number: Int) = Way(pc) { if (number != wifi) throw IOException("That network is gone") else it.openConnection() as HttpURLConnection }
+        // Right after the break the old one still seems to be there.
+        courier(Link(pc, over(1).open), patience = 2_000, find = { looking -> if (looking) null else over(wifi).also { if (asked++ == 0) wifi = 2 } }).bring(listOf(film))
+        assertEquals("A long film. ".repeat(120_000), here["file0"].toString())
+    }
+
     @Test fun `goes on after a stop too`() {
         cuts += 400_000
         val link = Link(pc, way(pc).open)

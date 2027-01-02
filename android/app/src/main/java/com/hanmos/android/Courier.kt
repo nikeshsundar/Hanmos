@@ -125,8 +125,10 @@ class Courier(
                 left -= 200
             }
             if (link.stopped) throw IOException("Stopped")
-            // It is on another network by now, or has been given another address there.
-            find(++lost >= 2)?.let { link.moveTo(it.pc, it.open) }
+            // It is on another network by now, or has been given another address there. Some routers swallow the search.
+            // Then it is most likely where it was, but the way there has to be a new one: what led over the old Wi-Fi leads nowhere.
+            val way = (if (++lost >= 2) find(true) else null) ?: find(false)
+            way?.let { link.moveTo(it.pc, it.open) }
         }
     }
 
