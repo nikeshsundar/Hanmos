@@ -139,7 +139,7 @@ Ten gigabytes and more are fine, from the phone to the PC and back. The only lim
 - **The Wi-Fi may drop.** What has arrived stays, and the rest follows when the Wi-Fi is back. If that takes longer than 20 minutes, swipe again within the hour: it still goes on where it stopped.
 - **With the Android app you need not wait.** Close it and put the phone away. The notification shows how far it is and how long it will take, and tells you when it is there.
 - **With the page, keep it open** and the screen on. A browser does nothing while the screen is off. When you come back, it goes on from there.
-- **It stays on your Wi-Fi,** so how fast it goes depends on that. Ten gigabytes take about five minutes on a good 5 GHz Wi-Fi with the PC on a cable, and half an hour or more on 2.4 GHz.
+- **It stays on your Wi-Fi,** and never goes over mobile data. So how fast it goes depends on the Wi-Fi. Ten gigabytes take about five minutes on a good 5 GHz Wi-Fi with the PC on a cable, and half an hour or more on 2.4 GHz.
 
 The PC does not fall asleep while something is on its way.
 

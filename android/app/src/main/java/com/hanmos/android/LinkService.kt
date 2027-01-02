@@ -31,6 +31,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URL
@@ -402,7 +403,7 @@ class LinkService : Service() {
 }
 
 /** The line that stays open, and the answers that go beside it. They use the same connections again and again. */
-private class Line(val pc: Pc, context: Context) {
+private class Line(val pc: Pc, private val context: Context) {
     private val guard = Pinned.to(pc.pin)
     private val way = wayTo(pc.host, context)
     val network: Network? = networkTo(pc.host, context)
@@ -425,6 +426,7 @@ private class Line(val pc: Pc, context: Context) {
      */
     fun join(about: JSONObject): InputStream {
         val body = about.toString().toByteArray()
+        if (network == null && isMobile(pc.host, context)) throw ConnectException("There is only mobile data")
         val one = guard.call(pc.host, pc.line, network) { stream = it }
         stream = one
         one.outputStream.run {

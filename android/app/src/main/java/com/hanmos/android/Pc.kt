@@ -6,8 +6,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.URL
 import java.net.URLEncoder
@@ -239,11 +241,33 @@ fun InputStream.jump(count: Long) {
  * The way to the PC. A Wi-Fi without internet is not the one Android uses by
  * itself: it would look for the PC on mobile data. So the network that the PC is
  * on is asked for by name. Without one, this phone is the hotspot itself, and
- * the usual way is right.
+ * the usual way is right. Or there is no Wi-Fi, and then it waits for one.
  */
 fun wayTo(host: String, context: Context): (URL) -> HttpURLConnection {
     val near = networkTo(host, context)
-    return { url -> (near?.openConnection(url, Proxy.NO_PROXY) ?: url.openConnection(Proxy.NO_PROXY)) as HttpURLConnection }
+    return { url ->
+        if (near == null && isMobile(host, context)) throw ConnectException("There is only mobile data")
+        (near?.openConnection(url, Proxy.NO_PROXY) ?: url.openConnection(Proxy.NO_PROXY)) as HttpURLConnection
+    }
+}
+
+/**
+ * Whether it would go over mobile data. A PC at a college can have an address
+ * that is reached from anywhere, and a long film would cost a fortune.
+ */
+@Suppress("DEPRECATION")
+fun isMobile(host: String, context: Context): Boolean {
+    val about = context.getSystemService(ConnectivityManager::class.java)
+    fun can(one: Network?, what: Int) = about.getNetworkCapabilities(one)?.hasTransport(what) == true
+    val usual = about.activeNetwork
+    // Whoever has a VPN to the PC wants to use it.
+    if (!can(usual, NetworkCapabilities.TRANSPORT_CELLULAR) || can(usual, NetworkCapabilities.TRANSPORT_VPN)) return false
+    // A phone that is a hotspot is on mobile data too, but the PC is right next to it.
+    val mobile = about.allNetworks.filter { can(it, NetworkCapabilities.TRANSPORT_CELLULAR) }.mapNotNull { about.getLinkProperties(it)?.interfaceName }
+    val there = InetAddress.getByName(host).address
+    return NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().none { one ->
+        one.name !in mobile && one.interfaceAddresses.any { sameNetwork(it.address.address, there, it.networkPrefixLength.toInt()) }
+    }
 }
 
 @Suppress("DEPRECATION")
