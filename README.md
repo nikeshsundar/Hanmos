@@ -93,7 +93,7 @@ Nobody needs it, but from an Android phone it is the quickest way: **swipe somet
 
 </div>
 
-**[Get the APK](android/Hanmos-0.4.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
+**[Get the APK](android/Hanmos-0.5.0.apk?raw=true)** and open it on your phone. Android asks first, because it does not come from the Play Store.
 
 1. **Press Connect.** The app looks around on your Wi-Fi and shows your PC. Your PC then asks if that is your phone, and both show the same number. Press **Connect** there too. That is once and for all.
 2. **Copy something** in any app, a text, a link or a picture, and open Hanmos. It is already lying there. Or choose photos or files, or press *Share* in another app and pick Hanmos.
@@ -103,7 +103,7 @@ It only offers what you copied in the last two minutes, and nothing leaves the p
 
 If your PC does not turn up, press **Scan the code** instead. It is the same code as for the page: right-click the icon by the clock, *Connect a phone…* When the Wi-Fi gives your PC a new address, the app finds it again by itself.
 
-It needs Android 9 or newer and a Hanmos on the PC that is as new as the app. To catch what your hand holds on the PC, use the page. Keep the app open until it says the file is there.
+It needs Android 9 or newer and a Hanmos on the PC that is as new as the app. To catch what your hand holds on the PC, use the page.
 
 **Coming from version 0.3?** Update both, then press Connect once more. The app and the PC now talk over an encrypted line, and that needs new keys.
 
@@ -123,12 +123,25 @@ The last one takes a tap because Android lets no app read what you copied unless
 - **Press the PC's name** at the top of the app to turn off the photos, the clipboard or the whole connection, or to disconnect. On the PC, the icon by the clock has *What I copy here can be pasted on my phone* and *Forget all phones*.
 - **It is easy on the battery.** With the screen off the app does nothing at all until the PC wants something: no timers, and no asking whether the PC is still there. Some phones, such as those by Xiaomi, Oppo, Vivo or Samsung, stop it all the same. Then allow Hanmos to run in the background in the phone's battery settings.
 
-To build it yourself you need JDK 17 or newer and the Android SDK, which [Android Studio](https://developer.android.com/studio) brings along. Turn on USB debugging on the phone, plug it in, and:
+### Building it yourself
+
+You need JDK 17 or newer and the Android SDK, which [Android Studio](https://developer.android.com/studio) brings along. Turn on USB debugging on the phone, plug it in, and:
 
 ```powershell
 cd android
 .\gradlew installDebug
 ```
+
+## Long videos and large files
+
+Ten gigabytes and more are fine, from the phone to the PC and back. The only limit is the room on the disk, and if there is not enough, you hear so before the first byte is sent.
+
+- **The Wi-Fi may drop.** What has arrived stays, and the rest follows when the Wi-Fi is back. If that takes longer than 20 minutes, swipe again within the hour: it still goes on where it stopped.
+- **With the Android app you need not wait.** Close it and put the phone away. The notification shows how far it is and how long it will take, and tells you when it is there.
+- **With the page, keep it open** and the screen on. A browser does nothing while the screen is off. When you come back, it goes on from there.
+- **It stays on your Wi-Fi,** so how fast it goes depends on that. Ten gigabytes take about five minutes on a good 5 GHz Wi-Fi with the PC on a cable, and half an hour or more on 2.4 GHz.
+
+The PC does not fall asleep while something is on its way.
 
 ## How it works
 
@@ -165,6 +178,7 @@ flowchart LR
 
 | What you see | What to do |
 | --- | --- |
+| "Your PC has only … left" | The file has to fit on the disk with your Downloads folder. Make some room there, or move Downloads to a larger disk: right-click it, *Properties*, *Location* |
 | The page does not open on the phone | Both need the same Wi-Fi, and the phone must not be on mobile data. Allow Hanmos in the Windows firewall, and in your antivirus if it has its own |
 | It works at home but not at college | That Wi-Fi keeps devices apart. Turn on the phone's hotspot and connect the PC to it |
 | The hand is not seen | Come closer, turn on a light, show the whole hand |
